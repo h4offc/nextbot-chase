@@ -43,6 +43,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.storage.LevelData;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.bots.BotRegistry;
+import net.nextbotchase.config.NextbotConfig;
 import net.nextbotchase.entity.NextbotEntity;
 
 /**
@@ -95,7 +96,9 @@ public final class ModeRules {
 			NextbotWorldData data = NextbotWorldData.get(level);
 			boolean brandNew = level.getGameTime() == 0 && !data.isDecided();
 			if (brandNew) {
-				boolean nextbot = server.isDedicatedServer() ? readServerProperty(server) : pendingEnableForNewWorld;
+				boolean nextbot = server.isDedicatedServer()
+						? Boolean.parseBoolean(readServerProperty(server, SERVER_PROPERTY, "false"))
+						: pendingEnableForNewWorld;
 				data.decide(nextbot);
 				if (nextbot) {
 					NextbotChase.LOGGER.info("New world created in Nextbot game mode");
@@ -110,6 +113,9 @@ public final class ModeRules {
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			if (serverEnabled) {
 				BotRegistry.reload();
+			}
+			if (serverEnabled && Spawns.inMegastructure(server)) {
+				Spawns.keepLoaded(server);
 			}
 		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
@@ -162,20 +168,21 @@ public final class ModeRules {
 		}
 	}
 
-	private static boolean readServerProperty(MinecraftServer server) {
+	private static String readServerProperty(MinecraftServer server, String key, String fallback) {
 		Path file = server.getServerDirectory().resolve("server.properties");
 		if (!Files.isRegularFile(file)) {
-			return false;
+			return fallback;
 		}
 		Properties properties = new Properties();
 		try (Reader reader = Files.newBufferedReader(file)) {
 			properties.load(reader);
 		} catch (Exception e) {
 			NextbotChase.LOGGER.warn("Could not read {}", file, e);
-			return false;
+			return fallback;
 		}
-		return Boolean.parseBoolean(properties.getProperty(SERVER_PROPERTY, "false").trim());
+		return properties.getProperty(key, fallback).trim();
 	}
+
 
 	private static InteractionResult block(Player player, Level level) {
 		if (isEnabled(level) && !player.isCreative() && !player.isSpectator()) {
@@ -219,7 +226,12 @@ public final class ModeRules {
 		}
 		AttributeInstance stepHeight = player.getAttribute(Attributes.STEP_HEIGHT);
 		if (stepHeight != null) {
-			stepHeight.addOrUpdateTransientModifier(STEP_UP);
+			// Minecraft movement means plain Minecraft: no stepping up full blocks.
+			if (NextbotConfig.get().values().movement() == MovementMode.OFF) {
+				stepHeight.removeModifier(STEP_UP_ID);
+			} else {
+				stepHeight.addOrUpdateTransientModifier(STEP_UP);
+			}
 		}
 	}
 

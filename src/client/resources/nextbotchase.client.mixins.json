@@ -8,6 +8,7 @@
 		"CreateWorldGameTabMixin",
 		"CreateWorldScreenMixin",
 		"CycleButtonMixin",
+		"LivingEntityAccessor",
 		"LivingEntityMovementMixin",
 		"SoundBufferLibraryMixin",
 		"ToastManagerMixin",

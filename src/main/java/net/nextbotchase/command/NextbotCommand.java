@@ -27,6 +27,7 @@ import net.nextbotchase.game.ChaseMode;
 import net.nextbotchase.game.ModeRules;
 import net.nextbotchase.game.SettingsSync;
 import net.nextbotchase.game.SpawnFinder;
+import net.nextbotchase.game.Spawns;
 import net.nextbotchase.config.NextbotConfig;
 import net.nextbotchase.registry.ModEntities;
 
@@ -36,6 +37,7 @@ import net.nextbotchase.registry.ModEntities;
  * /nextbot stop                            - stop the current round
  * /nextbot reload                          - reload settings and nextbots from the config folder
  * /nextbot spawn [nextbot]                 - put a test nextbot near you
+ * /nextbot map megastructure|overworld     - move the world spawn (and everyone) to that dimension
  */
 public final class NextbotCommand {
 	private NextbotCommand() {
@@ -77,6 +79,9 @@ public final class NextbotCommand {
 							Component.translatable("nextbotchase.message.round_stopped").withStyle(ChatFormatting.YELLOW));
 					return 1;
 				}))
+				.then(Commands.literal("map")
+						.then(Commands.literal("megastructure").executes(ctx -> map(ctx, true)))
+						.then(Commands.literal("overworld").executes(ctx -> map(ctx, false))))
 				.then(Commands.literal("reload").executes(ctx -> {
 					NextbotConfig.reload();
 					BotRegistry.reload();
@@ -91,6 +96,18 @@ public final class NextbotCommand {
 						.then(Commands.argument("nextbot", StringArgumentType.word())
 								.suggests((ctx, builder) -> SharedSuggestionProvider.suggest(BotRegistry.allIds(), builder))
 								.executes(ctx -> spawnTestBot(ctx, StringArgumentType.getString(ctx, "nextbot"))))));
+	}
+
+	/** Moves the world spawn, and everyone, into the Megastructure or back to the Overworld. */
+	private static int map(CommandContext<CommandSourceStack> ctx, boolean megastructure) {
+		Component error = Spawns.switchMap(ctx.getSource().getServer(), megastructure);
+		if (error != null) {
+			ctx.getSource().sendFailure(error);
+			return 0;
+		}
+		ctx.getSource().sendSuccess(() -> Component.translatable(megastructure
+				? "nextbotchase.message.map_megastructure" : "nextbotchase.message.map_overworld"), true);
+		return 1;
 	}
 
 	private static ChaseMode mode(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {

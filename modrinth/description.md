@@ -14,13 +14,15 @@ whatever is grinning behind you.
   None of the mod's gameplay ever touches your other worlds.
 - **Survive rounds.** Get a head start, then outlast the nextbots until the timer runs out. More of them join over
   time. Get caught and you watch the rest of the round.
-- **Garry's Mod–style movement.** Bunny hop to keep your speed, air strafe to build more, and step up 1-block ledges
-  without jumping, even mid-hop. A speedometer shows how fast you're going.
+- **Three movement modes.** Garry's Mod bunny hopping and air strafing, an easy bhop, or plain Minecraft.
+  A speedometer shows how fast you're going.
+- **The Megastructure.** An endless, procedurally generated concrete complex: giant halls, pits with catwalks,
+  pillar mazes and terraces under fluorescent light. Take everyone there with `/nextbot map megastructure`.
 - **Your own nextbots.** Add any **PNG or animated GIF** as a nextbot (drag and drop it onto the menu) and give it its
   own **chase sound** and **caught sound** (.ogg). Change its name, speed and size, or switch it off.
 - **Multiplayer ready.** Pictures and sounds are sent to players automatically when they join. Everyone on a server
   plays with the same settings, and operators can change them in game.
-- **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll, while the camera follows it.
+- **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll; the camera stays on it.
 - **Atmosphere.** The screen edges turn red and shake as a nextbot gets close (can be switched off).
 - **Nothing but running.** No health, hunger, fall damage, mobs, portals, pop-ups or day/night cycle in Nextbot
   worlds. Time stays at noon.
@@ -47,6 +49,7 @@ Press **N** in a Nextbot world to open the settings and manage nextbots (or use 
 | `/nextbot stop` | Stop the current round |
 | `/nextbot reload` | Reload settings and nextbots from the config folder |
 | `/nextbot spawn [nextbot]` | Spawn one nextbot near you to try it out |
+| `/nextbot map megastructure` / `overworld` | Take everyone to the Megastructure or back |
 
 ## Custom nextbots
 

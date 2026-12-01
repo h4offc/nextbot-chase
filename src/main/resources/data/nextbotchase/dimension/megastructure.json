@@ -1,0 +1,10 @@
+{
+  "type": "nextbotchase:megastructure",
+  "generator": {
+    "type": "nextbotchase:megastructure",
+    "biome_source": {
+      "type": "minecraft:fixed",
+      "biome": "nextbotchase:megastructure"
+    }
+  }
+}

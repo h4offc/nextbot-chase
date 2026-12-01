@@ -12,6 +12,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.CommonComponents;
@@ -19,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.nextbotchase.bots.BotRegistry;
 import net.nextbotchase.client.ClientState;
 import net.nextbotchase.config.NextbotConfig;
+import net.nextbotchase.game.MovementMode;
 import net.nextbotchase.game.SettingsSync;
 import net.nextbotchase.network.SettingsPayload;
 
@@ -43,6 +45,7 @@ public class NextbotSettingsScreen extends Screen {
 	private int maxBots;
 	private int botIntervalSeconds;
 	private boolean proximityEffects;
+	private MovementMode movement;
 	private boolean changed;
 
 	public NextbotSettingsScreen(@Nullable Screen parent) {
@@ -59,11 +62,12 @@ public class NextbotSettingsScreen extends Screen {
 		this.maxBots = v.maxBots();
 		this.botIntervalSeconds = v.botIntervalSeconds();
 		this.proximityEffects = v.proximityEffects();
+		this.movement = v.movement();
 	}
 
 	private NextbotConfig.Values values() {
 		return new NextbotConfig.Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
-				proximityEffects).clamped();
+				proximityEffects, movement).clamped();
 	}
 
 	@Override
@@ -90,8 +94,13 @@ public class NextbotSettingsScreen extends Screen {
 		settingWidgets.add(new RangeSlider(right, y, w, 20, 5, 120, 5, botIntervalSeconds,
 				v -> Component.translatable("nextbotchase.settings.bot_interval", (int) v), v -> set(() -> botIntervalSeconds = (int) v)));
 		y += 24;
+		settingWidgets.add(CycleButton.<MovementMode>builder(m -> Component.translatable(m.translationKey()), movement)
+				.withValues(MovementMode.values())
+				.withTooltip(m -> Tooltip.create(Component.translatable(m.translationKey() + ".info")))
+				.create(left, y, w, 20, Component.translatable("nextbotchase.settings.movement"),
+						(button, value) -> set(() -> movement = value)));
 		settingWidgets.add(CycleButton.onOffBuilder(proximityEffects)
-				.create(this.width / 2 - w / 2, y, w, 20, Component.translatable("nextbotchase.settings.proximity"),
+				.create(right, y, w, 20, Component.translatable("nextbotchase.settings.proximity"),
 						(button, value) -> set(() -> proximityEffects = value)));
 		y += 24;
 		for (AbstractWidget widget : settingWidgets) {

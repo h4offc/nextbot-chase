@@ -7,6 +7,7 @@ import net.nextbotchase.game.ModeRules;
 import net.nextbotchase.game.SettingsSync;
 import net.nextbotchase.network.ModNetworking;
 import net.nextbotchase.registry.ModEntities;
+import net.nextbotchase.world.ModWorldgen;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,6 +18,7 @@ public class NextbotChase implements ModInitializer {
 	@Override
 	public void onInitialize() {
 		ModEntities.register();
+		ModWorldgen.register();
 		ModNetworking.register();
 		ModeRules.register();
 		ChaseGame.register();

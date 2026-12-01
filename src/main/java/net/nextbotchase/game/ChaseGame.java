@@ -81,6 +81,8 @@ public final class ChaseGame {
 	private int runningTicks;
 	private int nextBotTicks;
 	private int skinCursor;
+	/** How many nextbots should be hunting right now (lost ones are replaced). */
+	private int wantedBots;
 	private final Map<UUID, Runner> runners = new LinkedHashMap<>();
 	/** Players who joined mid-round and were put in spectator; restored at round end. */
 	private final Set<UUID> lateJoiners = new java.util.HashSet<>();
@@ -212,6 +214,7 @@ public final class ChaseGame {
 		this.phaseTicks = this.settings.durationSeconds() * 20;
 		this.runningTicks = 0;
 		this.nextBotTicks = this.settings.botIntervalSeconds() * 20;
+		this.wantedBots = this.settings.startBots();
 		for (int i = 0; i < this.settings.startBots(); i++) {
 			this.spawnBot(server);
 		}
@@ -234,19 +237,64 @@ public final class ChaseGame {
 
 		if (--this.nextBotTicks <= 0) {
 			this.nextBotTicks = this.settings.botIntervalSeconds() * 20;
-			if (this.bots.size() < this.settings.maxBots() && this.spawnBot(server)) {
-				broadcast(server, Component.translatable("nextbotchase.message.another_bot").withStyle(ChatFormatting.RED));
+			if (this.wantedBots < this.settings.maxBots()) {
+				this.wantedBots++;
+				if (this.spawnBot(server)) {
+					broadcast(server, Component.translatable("nextbotchase.message.another_bot").withStyle(ChatFormatting.RED));
+				}
 			}
 		}
-		// Keep at least one hunter around (e.g. if one got removed by a command).
-		if (this.bots.isEmpty() && this.runningTicks % 100 == 0) {
-			this.spawnBot(server);
+		if (this.runningTicks % 20 == 0) {
+			this.keepHuntersClose(server);
 		}
 
 		if (this.aliveRunners(server).isEmpty()) {
 			this.endRound(server, false);
 		} else if (this.phaseTicks <= 0) {
 			this.endRound(server, true);
+		}
+	}
+
+	/**
+	 * How far away a nextbot may be from a player and still be seen (and move at all): the smaller of the player's
+	 * view distance and the server's simulation distance, minus a chunk.
+	 */
+	public static double reachRadius(ServerPlayer player) {
+		MinecraftServer server = player.level().getServer();
+		int view = Math.min(player.requestedViewDistance(), server.getPlayerList().getViewDistance());
+		int chunks = Math.min(view, server.getPlayerList().getSimulationDistance());
+		return Math.max(24.0, (chunks - 1) * 16.0);
+	}
+
+	/**
+	 * Checks the hunters every second: a nextbot left in a dimension where no runner is any more starts over near
+	 * them, and nextbots that were removed (by /kill, say) are replaced.
+	 */
+	private void keepHuntersClose(MinecraftServer server) {
+		this.bots.removeIf(NextbotEntity::isRemoved);
+		List<ServerPlayer> alive = this.aliveRunners(server);
+		if (alive.isEmpty()) {
+			return;
+		}
+		for (NextbotEntity bot : List.copyOf(this.bots)) {
+			ServerPlayer nearest = null;
+			double best = Double.MAX_VALUE;
+			for (ServerPlayer player : alive) {
+				if (player.level() == bot.level() && player.distanceToSqr(bot) < best) {
+					best = player.distanceToSqr(bot);
+					nearest = player;
+				}
+			}
+			if (nearest == null) {
+				// Everyone left this dimension: start over near one of them.
+				bot.discard();
+				continue;
+			}
+		}
+		this.bots.removeIf(NextbotEntity::isRemoved);
+		int missing = Math.min(this.wantedBots, this.settings.maxBots()) - this.bots.size();
+		for (int i = 0; i < missing; i++) {
+			this.spawnBot(server);
 		}
 	}
 
@@ -258,9 +306,12 @@ public final class ChaseGame {
 		RandomSource random = server.overworld().getRandom();
 		ServerPlayer near = alive.get(random.nextInt(alive.size()));
 		ServerLevel level = near.level();
-		BlockPos spot = SpawnFinder.findSpotNear(level, near, 24, 40, random);
+		// Out of sight, but within what they can see (small render distances included).
+		int max = (int) Math.min(40, reachRadius(near) * 0.85);
+		int min = Math.min(24, max * 3 / 5);
+		BlockPos spot = SpawnFinder.findSpotNear(level, near, min, max, random);
 		if (spot == null) {
-			spot = SpawnFinder.findSpotNear(level, near, 10, 24, random);
+			spot = SpawnFinder.findSpotNear(level, near, 10, Math.max(12, min), random);
 		}
 		if (spot == null) {
 			return false;
@@ -319,32 +370,31 @@ public final class ChaseGame {
 		for (NextbotEntity bot : this.bots) {
 			bot.discard();
 		}
+		// Everyone who took part (caught or not) and everyone who watched goes back to the one shared spawn.
 		NextbotWorldData data = NextbotWorldData.get(server);
 		for (Map.Entry<UUID, Runner> e : this.runners.entrySet()) {
-			Runner runner = e.getValue();
-			if (!runner.caught) {
-				continue;
-			}
 			ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
 			if (player == null) {
-				data.markForRestore(e.getKey());
+				if (e.getValue().caught) {
+					data.markForRestore(e.getKey());
+				}
 				continue;
 			}
-			ServerLevel level = server.getLevel(runner.startDimension);
-			if (level == null) {
-				level = server.overworld();
+			if (player.isSpectator()) {
+				player.setGameMode(GameType.ADVENTURE);
 			}
-			player.teleportTo(level, runner.startPos.x, runner.startPos.y, runner.startPos.z, Set.<Relative>of(),
-					runner.startYaw, 0f, true);
-			player.setGameMode(GameType.ADVENTURE);
+			Spawns.sendToSpawn(player);
 		}
 		for (UUID id : this.lateJoiners) {
 			ServerPlayer player = server.getPlayerList().getPlayer(id);
 			if (player == null) {
 				data.markForRestore(id); // left while watching: un-spectate them when they come back
-			} else if (player.isSpectator()) {
+				continue;
+			}
+			if (player.isSpectator()) {
 				player.setGameMode(GameType.ADVENTURE);
 			}
+			Spawns.sendToSpawn(player);
 		}
 		this.clearState();
 		broadcast(server, Component.translatable("nextbotchase.message.back_to_lobby").withStyle(ChatFormatting.GRAY));
@@ -359,6 +409,7 @@ public final class ChaseGame {
 		this.runners.clear();
 		this.lateJoiners.clear();
 		this.bots.clear();
+		this.wantedBots = 0;
 	}
 
 	// ---------------------------------------------------------------- nextbot callbacks
@@ -397,12 +448,9 @@ public final class ChaseGame {
 			return;
 		}
 
-		// Outside of a round (a test nextbot from /nextbot spawn): no health here, so just scare them
-		// and move the bot away.
-		BlockPos away = SpawnFinder.findSpotNear(level, player, 24, 40, bot.getRandom());
-		if (away != null) {
-			bot.teleportTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5);
-		}
+		// Outside of a round (a test nextbot from /nextbot spawn): no health here, so the fling is all that
+		// happens, and the test nextbot is done.
+		bot.discard();
 	}
 
 	/**
@@ -434,8 +482,11 @@ public final class ChaseGame {
 		boolean restore = NextbotWorldData.get(server).takeRestore(player.getUUID());
 		Runner runner = this.runners.get(player.getUUID());
 		if (!inRound) {
-			if (restore && player.isSpectator()) {
-				player.setGameMode(GameType.ADVENTURE);
+			if (restore) {
+				if (player.isSpectator()) {
+					player.setGameMode(GameType.ADVENTURE);
+				}
+				Spawns.sendToSpawn(player);
 			}
 		} else if (runner != null) {
 			// Back in a round they left: leaving counts as caught, so they watch until it's over.

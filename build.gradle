@@ -35,8 +35,11 @@ fabricApi {
 
 // gradlew runClientGameTest -Pshowcase records the Modrinth screenshots and chase clip instead of testing.
 tasks.matching { it.name == "runClientGameTest" }.configureEach {
+	// The test harness's network lockstep sometimes trips over teleports and stops the run; the tests wait for
+	// what they need anyway.
+	jvmArgs("-Dfabric.client.gametest.disableNetworkSynchronizer=true")
 	if (project.hasProperty("showcase")) {
-		jvmArgs("-Dnextbotchase.showcase=true", "-Dfabric.client.gametest.disableNetworkSynchronizer=true")
+		jvmArgs("-Dnextbotchase.showcase=true")
 	}
 }
 

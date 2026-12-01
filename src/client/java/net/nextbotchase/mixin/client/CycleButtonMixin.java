@@ -27,6 +27,11 @@ public abstract class CycleButtonMixin implements NextbotGameModeButton.NextbotM
 	}
 
 	@Override
+	public net.minecraft.client.gui.components.Tooltip nextbot$tooltip() {
+		return NextbotGameModeButton.tooltipFor(this.nextbotchase$uiState);
+	}
+
+	@Override
 	public boolean nextbot$showsNextbot() {
 		return this.nextbotchase$uiState != null && NextbotGameModeButton.isNextbot(this.nextbotchase$uiState);
 	}

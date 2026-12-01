@@ -17,6 +17,8 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.GameType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.bots.BotDefinition;
@@ -27,10 +29,14 @@ import net.nextbotchase.client.bots.GifDecoder;
 import net.nextbotchase.client.config.BotEditScreen;
 import net.nextbotchase.client.config.BotListScreen;
 import net.nextbotchase.client.config.NextbotSettingsScreen;
+import net.nextbotchase.client.NextbotChaseClient;
 import net.nextbotchase.client.ragdoll.DeathCam;
 import net.nextbotchase.client.ragdoll.Ragdolls;
 import net.nextbotchase.entity.RagdollEntity;
 import net.nextbotchase.network.CaughtPayload;
+import net.nextbotchase.world.MegastructureGenerator;
+import net.nextbotchase.world.ModWorldgen;
+import net.nextbotchase.game.MovementMode;
 import net.nextbotchase.client.movement.SourceMovement;
 import net.nextbotchase.client.worldcreation.NextbotGameModeButton;
 import net.nextbotchase.client.worldcreation.NextbotWorldCreation;
@@ -67,6 +73,13 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 			inWorld(context, singleplayer);
 		}
 		check(!ModeRules.isServerEnabled(), "Nextbot mode should reset after leaving");
+
+		// The Megastructure: a dimension of any Nextbot world, reached with /nextbot map.
+		try (TestSingleplayerContext mega = context.worldBuilder()
+				.adjustSettings(ui -> ((NextbotWorldCreation) ui).nextbotchase$setNextbot(true))
+				.create()) {
+			megastructure(context, mega);
+		}
 
 		// A normal world must not be a Nextbot world, and /nextbot must not exist there.
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
@@ -187,6 +200,7 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		movement(context);
 		ledgeStep(context, singleplayer);
 		midAirLedge(context, singleplayer);
+		movementModes(context, singleplayer);
 		botSpeed(context, singleplayer);
 		customChaseSound(context, singleplayer);
 		ragdollPhysics(context);
@@ -235,11 +249,11 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 	/** The world owner changes a setting in the menu: the server saves it and sends it back to everyone. */
 	private void settingsSync(ClientGameTestContext context) {
 		check(ClientState.canEditSettings, "the world owner should be allowed to change settings");
-		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true);
+		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true, MovementMode.FULL);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 7.5, 40);
 		check(NextbotConfig.get().botSpeed == 7.5, "the server should have saved the new speed");
-		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true);
+		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true, MovementMode.FULL);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(restore, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 6.8, 40);
 	}
@@ -347,6 +361,129 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 	}
 
+	private void setMovement(ClientGameTestContext context, MovementMode mode) {
+		NextbotConfig.Values v = NextbotConfig.get().values();
+		NextbotConfig.Values changed = new NextbotConfig.Values(v.botSpeed(), v.roundSeconds(), v.headStartSeconds(),
+				v.startBots(), v.maxBots(), v.botIntervalSeconds(), v.proximityEffects(), mode);
+		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
+		context.waitFor(mc -> ClientState.settings.movement() == mode, 40);
+		context.waitTicks(5);
+	}
+
+	private double speed(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player));
+	}
+
+	/** Easy bhop builds speed by just holding keys; Minecraft mode is vanilla. */
+	private void movementModes(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		var server = singleplayer.getServer();
+		var input = context.getInput();
+		// A clean runway behind the player (facing -Z).
+		server.runCommand("execute as @a at @s run fill ~-4 ~ ~-60 ~4 ~4 ~-1 minecraft:air");
+		server.runCommand("execute as @a at @s run fill ~-4 ~-1 ~-60 ~4 ~-1 ~-1 minecraft:stone");
+		context.runOnClient(mc -> {
+			mc.player.setYRot(180);
+			mc.player.setXRot(0);
+		});
+		String start = context.computeOnClient(mc -> mc.player.getX() + " " + mc.player.getY() + " " + mc.player.getZ());
+
+		// Easy bhop: hold W + jump.
+		setMovement(context, MovementMode.LITE);
+		input.holdKey(o -> o.keyUp);
+		input.holdKey(o -> o.keySprint);
+		input.holdKey(o -> o.keyJump);
+		double litePeak = 0;
+		for (int i = 0; i < 70; i++) {
+			context.waitTick();
+			litePeak = Math.max(litePeak, speed(context));
+		}
+		input.releaseKey(o -> o.keyJump);
+		input.releaseKey(o -> o.keyUp);
+		input.releaseKey(o -> o.keySprint);
+		context.waitTicks(30);
+
+		// Minecraft movement: plain vanilla, no 1-block step-up.
+		setMovement(context, MovementMode.OFF);
+		double vanillaStep = context.computeOnClient(mc -> mc.player.getAttributeValue(Attributes.STEP_HEIGHT));
+		setMovement(context, MovementMode.FULL);
+		double fullStep = context.computeOnClient(mc -> mc.player.getAttributeValue(Attributes.STEP_HEIGHT));
+
+		NextbotChase.LOGGER.info("[test] easy bhop peak {} b/s; step height off {} / bhop {}", fmt(litePeak),
+				fmt(vanillaStep), fmt(fullStep));
+		check(litePeak > 7.5, "easy bhop should build speed by holding keys, peak " + fmt(litePeak));
+		check(vanillaStep < 0.7, "Minecraft movement should have the vanilla step height, was " + fmt(vanillaStep));
+		check(fullStep >= 1.0, "bhop movement should step up 1 block again, was " + fmt(fullStep));
+		server.runCommand("execute as @a at @s run tp @s ~ ~ ~6");
+	}
+
+	/**
+	 * /nextbot map megastructure takes everyone into the Megastructure (and the shared spawn with them): you stand on
+	 * the lit floor, the catwalk railings are joined up, nextbots find you, and after the round everyone is back on
+	 * the one spawn. /nextbot map overworld goes back.
+	 */
+	private void megastructure(ClientGameTestContext context, TestSingleplayerContext world) {
+		var server = world.getServer();
+		context.waitFor(mc -> ClientState.modeEnabled, 200);
+		world.getClientWorld().waitForChunksRender();
+		server.runCommand("nextbot map megastructure");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == ModWorldgen.MEGASTRUCTURE, 200);
+		context.waitTicks(60);
+		var info = context.computeOnClient(mc -> new Object[] {mc.player.getX(), mc.player.getY(), mc.player.getZ(),
+				mc.player.onGround(), mc.level.getMaxLocalRawBrightness(mc.player.blockPosition())});
+		NextbotChase.LOGGER.info("[test] megastructure: at {} {} {}, on ground {}, light {}",
+				fmt((double) info[0]), fmt((double) info[1]), fmt((double) info[2]), info[3], info[4]);
+		check(Math.abs((double) info[1] - MegastructureGenerator.FLOOR) < 0.01, "you should stand on the Megastructure floor");
+		check((boolean) info[3], "you should be standing on the floor");
+		check((int) info[4] >= 6, "the halls should be lit, light level " + info[4]);
+
+		// The catwalk across a pit: railings joined up, a border block under them, a post at each end.
+		BlockPos pit = MegastructureGenerator.findPitHall(8);
+		check(pit != null, "there should be a hall with a pit nearby");
+		String railing = server.computeOnServer(srv -> {
+			var level = srv.getLevel(ModWorldgen.MEGASTRUCTURE);
+			BlockPos bar = pit.offset(10, 0, 10);
+			level.getChunk(bar);
+			var state = level.getBlockState(bar);
+			return state.getBlock() + " east=" + state.getValue(net.minecraft.world.level.block.IronBarsBlock.EAST)
+					+ " west=" + state.getValue(net.minecraft.world.level.block.IronBarsBlock.WEST)
+					+ " under=" + level.getBlockState(bar.below()).getBlock()
+					+ " post=" + level.getBlockState(pit.offset(3, 0, 10)).getBlock();
+		});
+		NextbotChase.LOGGER.info("[test] megastructure railing: {}", railing);
+		check(railing.contains("iron_bars") && railing.contains("east=true") && railing.contains("west=true")
+				&& railing.contains("under=Block{minecraft:iron_block}") && railing.contains("post=Block{minecraft:polished_andesite}"),
+				"the catwalk railing should be joined up, on a border, with posts: " + railing);
+		context.runOnClient(mc -> mc.options.hideGui = true);
+		server.runCommand("tp @a " + (pit.getX() + 1) + ".5 " + MegastructureGenerator.FLOOR + " " + (pit.getZ() + 11) + " -90 25");
+		context.waitTicks(60);
+		context.takeScreenshot("nb-mega-catwalk");
+		server.runCommand("tp @a 12.5 " + MegastructureGenerator.FLOOR + " 12.5 0 -8");
+		context.waitTicks(40);
+		context.takeScreenshot("nb-mega-spawn");
+		context.runOnClient(mc -> mc.options.hideGui = false);
+
+		// A round: the nextbot finds its own way to you through the halls. Then everyone is back on the spawn.
+		server.runCommand("tp @a " + (pit.getX() + 12) + ".5 " + MegastructureGenerator.FLOOR + " " + (pit.getZ() + 2) + ".5");
+		NextbotConfig.get().headStartSeconds = 1;
+		int before = DeathCam.startedCount;
+		server.runCommand("nextbot start survive 90 1");
+		context.waitFor(mc -> DeathCam.startedCount > before, 20 * 60);
+		NextbotChase.LOGGER.info("[test] megastructure: caught by a nextbot");
+		context.waitTicks(10);
+		context.takeScreenshot("nb-mega-caught");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 15);
+		context.waitTicks(20);
+		var after = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		NextbotChase.LOGGER.info("[test] megastructure: after the round at {} {} {}", fmt(after[0]), fmt(after[1]), fmt(after[2]));
+		check(Math.abs(after[0] - 12.5) < 0.6 && Math.abs(after[2] - 12.5) < 0.6 && Math.abs(after[1] - MegastructureGenerator.FLOOR) < 0.6,
+				"after the round everyone should be back on the shared spawn");
+
+		// And back.
+		server.runCommand("nextbot map overworld");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == net.minecraft.world.level.Level.OVERWORLD, 200);
+		NextbotChase.LOGGER.info("[test] megastructure: back in the Overworld");
+	}
+
 	/** A flung body flies, lands on the ground without falling through, and stays in one piece. */
 	private void ragdollPhysics(ClientGameTestContext context) {
 		double[] start = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
@@ -363,6 +500,9 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		check(flown > 3, "the body should be flung away, it moved " + fmt(flown));
 		check(lowest > start[1] - 0.3, "the body should lie on the ground, not sink into it (lowest " + fmt(lowest) + ")");
 		check(Math.abs(spine - 1.25) < 0.25, "the body should stay in one piece (head to pelvis " + fmt(spine) + ")");
+		// And it comes to rest instead of jittering forever.
+		int restTicks = context.waitFor(mc -> body.isResting(), 20 * 10);
+		NextbotChase.LOGGER.info("[test] ragdoll came to rest {} ticks later", restTicks);
 		context.runOnClient(mc -> Ragdolls.clear());
 
 		// A close look: a gentle toss right in front of the camera.
@@ -380,10 +520,12 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Hiding in a water pit behind a wall the nextbot can't climb doesn't save you either: a nextbot stuck close by
-	 * comes back right beside you.
+	 * Hiding in a water pit behind a 2-block wall doesn't save you either: the nextbot jumps the wall and swims in.
 	 */
 	private void walledPit(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		// Fresh, flat ground away from the other tests' blocks (superflat: you stand at y -60).
+		singleplayer.getServer().runCommand("execute as @a at @s run tp @s ~60 -60 ~");
+		context.waitTicks(20);
 		int[] p = context.computeOnClient(mc -> new int[] {mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ()});
 		String c = p[0] + " " + p[1] + " " + p[2];
 		java.util.function.BiFunction<int[], int[], String> box = (a, b) -> (p[0] + a[0]) + " " + (p[1] + a[1]) + " " + (p[2] + a[2])
@@ -396,7 +538,21 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		int before = DeathCam.startedCount;
 		server.runCommand("execute as @a at @s run nextbot spawn");
-		context.waitFor(mc -> DeathCam.startedCount > before, 20 * 20);
+		for (int i = 0; i < 12 && DeathCam.startedCount == before; i++) {
+			String where = context.computeOnClient(mc -> {
+				NextbotEntity bot = null;
+				for (Entity e : mc.level.entitiesForRendering()) {
+					if (e instanceof NextbotEntity n) {
+						bot = n;
+					}
+				}
+				return bot == null ? "no bot" : String.format("bot %.1f %.1f %.1f player %.1f %.1f %.1f", bot.getX(), bot.getY(),
+						bot.getZ(), mc.player.getX(), mc.player.getY(), mc.player.getZ());
+			});
+			NextbotChase.LOGGER.info("[test] pit: {}", where);
+			context.waitTicks(40);
+		}
+		context.waitFor(mc -> DeathCam.startedCount > before, 20 * 5);
 		NextbotChase.LOGGER.info("[test] walled pit: caught");
 		server.runCommand("kill @e[type=nextbotchase:nextbot]");
 		server.runCommand("fill " + box.apply(new int[] {-3, -3, -3}, new int[] {3, 1, 3}) + " minecraft:air");
@@ -423,6 +579,38 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.takeScreenshot("nb-08-hunting");
 
+		// Nextbots walk, they don't teleport: when the player is suddenly far away (well beyond the simulation
+		// distance), the nextbot keeps the ground under it running and keeps walking after them.
+		String home = context.computeOnClient(mc -> mc.player.getX() + " " + mc.player.getY() + " " + mc.player.getZ());
+		double[] before = singleplayer.getServer().computeOnServer(server -> {
+			NextbotEntity bot = server.overworld().getEntities(net.nextbotchase.registry.ModEntities.NEXTBOT, b -> true).get(0);
+			return new double[] {bot.getX(), bot.getZ()};
+		});
+		singleplayer.getServer().runCommand("execute as @a at @s run tp @s ~200 ~ ~");
+		for (int i = 0; i < 4; i++) {
+			context.waitTicks(20);
+			String state = singleplayer.getServer().computeOnServer(server -> {
+				var bots = server.overworld().getEntities(net.nextbotchase.registry.ModEntities.NEXTBOT, b -> true);
+				ServerPlayer p = server.getPlayerList().getPlayers().get(0);
+				StringBuilder b = new StringBuilder("phase=" + net.nextbotchase.game.ChaseGame.get().phase() + " player="
+						+ fmt(p.getX()) + "," + fmt(p.getZ()) + " spectator=" + p.isSpectator() + " bots=" + bots.size());
+				for (NextbotEntity bot : bots) {
+					b.append(" [").append(fmt(bot.getX())).append(",").append(fmt(bot.getZ())).append(" removed=")
+							.append(bot.getRemovalReason()).append("]");
+				}
+				return b.toString();
+			});
+			NextbotChase.LOGGER.info("[test] far: {}", state);
+		}
+		double walked = singleplayer.getServer().computeOnServer(server -> {
+			var bots = server.overworld().getEntities(net.nextbotchase.registry.ModEntities.NEXTBOT, b -> true);
+			return bots.isEmpty() ? -1 : Math.hypot(bots.get(0).getX() - before[0], bots.get(0).getZ() - before[1]);
+		});
+		NextbotChase.LOGGER.info("[test] with the player 200 blocks away, the nextbot walked {} blocks in 4 s", fmt(walked));
+		check(walked > 15, "a nextbot far from every player should keep walking (not freeze), it moved " + fmt(walked));
+		singleplayer.getServer().runCommand("tp @a " + home);
+		context.waitTicks(20);
+
 		for (int i = 0; i < 20 && !context.computeOnClient(mc -> ClientState.caught); i++) {
 			String where = context.computeOnClient(mc -> {
 				NextbotEntity bot = nearestBot(mc);
@@ -439,12 +627,16 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		check(DeathCam.startedCount > deathCamsBefore, "the death cam should start when caught");
 		check(!context.computeOnClient(mc -> Ragdolls.bodies().isEmpty()), "the caught player's body should be flung");
 		context.waitTicks(12);
-		check(context.computeOnClient(mc -> DeathCam.isActive()), "the death cam should follow the body for a while");
+		check(context.computeOnClient(mc -> DeathCam.isActive()), "the death cam should follow the body");
 		context.takeScreenshot("nb-10-death-cam");
+		context.waitTicks(40);
+		check(context.computeOnClient(mc -> ClientState.phase == RoundPhase.LOBBY || DeathCam.isActive()),
+				"the death cam should stay on the body until the round ends");
 		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 15);
 		context.waitTicks(10);
 		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.ADVENTURE), "back to Adventure after the round");
 		check(context.computeOnClient(mc -> Ragdolls.bodies().isEmpty()), "bodies should be cleared when the round ends");
+		check(!context.computeOnClient(mc -> DeathCam.isActive()), "the death cam should end with the round");
 		context.takeScreenshot("nb-11-lobby");
 	}
 

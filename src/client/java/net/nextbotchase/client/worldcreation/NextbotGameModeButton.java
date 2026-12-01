@@ -18,11 +18,16 @@ public final class NextbotGameModeButton {
 	public static final Component NAME = Component.translatable("nextbotchase.gamemode.nextbot");
 	public static final Tooltip TOOLTIP = Tooltip.create(Component.translatable("nextbotchase.gamemode.nextbot.info"));
 
+
 	private NextbotGameModeButton() {
 	}
 
 	public static boolean isNextbot(WorldCreationUiState uiState) {
 		return ((NextbotWorldCreation) uiState).nextbotchase$isNextbot();
+	}
+
+	public static Tooltip tooltipFor(WorldCreationUiState uiState) {
+		return TOOLTIP;
 	}
 
 	public static CycleButton<Object> create(WorldCreationUiState uiState, int x, int y, int width, int height, Component label) {
@@ -32,7 +37,7 @@ public final class NextbotGameModeButton {
 				.create(x, y, width, height, label, (btn, value) -> {
 					if (value == NEXTBOT) {
 						((NextbotWorldCreation) uiState).nextbotchase$setNextbot(true);
-						btn.setTooltip(TOOLTIP);
+						btn.setTooltip(tooltipFor(uiState));
 					} else {
 						((NextbotWorldCreation) uiState).nextbotchase$setNextbot(false);
 						uiState.setGameMode((SelectedGameMode) value);
@@ -60,5 +65,8 @@ public final class NextbotGameModeButton {
 
 		/** True if this is the game mode button and "Nextbot" is picked. */
 		boolean nextbot$showsNextbot();
+
+		/** The tooltip for the Nextbot mode that's picked. */
+		Tooltip nextbot$tooltip();
 	}
 }

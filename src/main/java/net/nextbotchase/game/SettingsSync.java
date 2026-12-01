@@ -45,8 +45,10 @@ public final class SettingsSync {
 		}
 	}
 
+	/** Sends the settings to everyone and applies what the server itself enforces (like the step-up). */
 	public static void sendToAll(MinecraftServer server) {
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			ModeRules.applyTo(player);
 			sendTo(player);
 		}
 	}

@@ -11,17 +11,16 @@ import net.minecraft.world.phys.Vec3;
 import net.nextbotchase.entity.RagdollEntity;
 
 /**
- * Garry's Mod style death camera: when you get caught, the camera follows your flying body for a few seconds,
- * from behind and above, before you go on spectating.
+ * Garry's Mod style death camera: when you get caught, the camera stays on your flying body. Moving the mouse
+ * looks around it. In a round it stays until the round ends; a test nextbot outside a round only gets a few seconds.
  */
 public final class DeathCam {
-	private static final long DURATION_MS = 3000;
-	private static final double DISTANCE = 4.5;
-	private static final double HEIGHT = 1.8;
+	private static final long SHORT_MS = 3000;
+	private static final double DISTANCE = 4.0;
 
 	@Nullable
 	private static RagdollEntity body;
-	private static Vec3 flingDir = new Vec3(0, 0, 1);
+	private static boolean untilRoundEnd;
 	private static long startMs;
 	@Nullable
 	private static Vec3 camPos;
@@ -32,18 +31,29 @@ public final class DeathCam {
 	private DeathCam() {
 	}
 
-	public static void start(RagdollEntity ragdoll, Vec3 fling) {
+	/**
+	 * @param wholeRound keep following the body until it is cleared away (the round ends)
+	 */
+	public static void start(RagdollEntity ragdoll, Vec3 fling, boolean wholeRound) {
 		body = ragdoll;
-		Vec3 flat = new Vec3(fling.x, 0, fling.z);
-		flingDir = flat.lengthSqr() < 1.0E-6 ? new Vec3(0, 0, 1) : flat.normalize();
+		untilRoundEnd = wholeRound;
 		startMs = Util.getMillis();
 		camPos = null;
 		startedCount++;
+		// Start out looking the way the body flies, from behind and a little above.
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player != null && fling.x * fling.x + fling.z * fling.z > 1.0E-6) {
+			mc.player.setYRot((float) (Mth.atan2(fling.z, fling.x) * Mth.RAD_TO_DEG) - 90.0f);
+			mc.player.setXRot(25.0f);
+		}
 	}
 
 	public static boolean isActive() {
 		RagdollEntity b = body;
-		return b != null && !b.isRemoved() && Util.getMillis() - startMs < DURATION_MS;
+		if (b == null || b.isRemoved()) {
+			return false;
+		}
+		return untilRoundEnd || Util.getMillis() - startMs < SHORT_MS;
 	}
 
 	public static void reset() {
@@ -52,7 +62,7 @@ public final class DeathCam {
 	}
 
 	/**
-	 * Where the camera goes this frame and where it looks.
+	 * Where the camera goes this frame and where it looks: around the body, in the direction the player looks.
 	 *
 	 * @param from where the camera would normally be (the first frame starts there and glides to the body)
 	 * @return {x, y, z, yaw, pitch}
@@ -60,8 +70,11 @@ public final class DeathCam {
 	public static double[] frame(Vec3 from, float partialTick) {
 		RagdollEntity b = body;
 		Minecraft mc = Minecraft.getInstance();
-		Vec3 target = b.joint(RagdollEntity.PELVIS, partialTick).add(0, 0.2, 0);
-		Vec3 wanted = target.subtract(flingDir.scale(DISTANCE)).add(0, HEIGHT, 0);
+		float yaw = mc.player.getViewYRot(partialTick);
+		float pitch = Mth.clamp(mc.player.getViewXRot(partialTick), -60.0f, 85.0f);
+		Vec3 target = b.joint(RagdollEntity.PELVIS, partialTick).add(0, 0.3, 0);
+		Vec3 look = Vec3.directionFromRotation(pitch, yaw);
+		Vec3 wanted = target.subtract(look.scale(DISTANCE));
 		// Don't put the camera inside a wall.
 		var hit = b.level().clip(new ClipContext(target, wanted, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, mc.player));
 		if (hit.getType() != HitResult.Type.MISS) {
@@ -71,12 +84,7 @@ public final class DeathCam {
 		long now = Util.getNanos();
 		double dt = camPos == null ? 0 : Math.min((now - lastFrameNanos) / 1.0E9, 0.1);
 		lastFrameNanos = now;
-		camPos = camPos == null ? from : camPos.lerp(wanted, 1 - Math.exp(-dt * 6));
-
-		Vec3 look = target.subtract(camPos);
-		double flat = Math.sqrt(look.x * look.x + look.z * look.z);
-		float yaw = (float) (Mth.atan2(look.z, look.x) * Mth.RAD_TO_DEG) - 90.0f;
-		float pitch = (float) -(Mth.atan2(look.y, flat) * Mth.RAD_TO_DEG);
+		camPos = camPos == null ? from : camPos.lerp(wanted, 1 - Math.exp(-dt * 10));
 		return new double[] {camPos.x, camPos.y, camPos.z, yaw, pitch};
 	}
 }

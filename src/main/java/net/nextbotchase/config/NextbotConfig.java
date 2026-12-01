@@ -12,6 +12,7 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Mth;
 import net.nextbotchase.NextbotChase;
+import net.nextbotchase.game.MovementMode;
 
 /**
  * Settings stored in config/nextbotchase/settings.json.
@@ -30,21 +31,23 @@ public final class NextbotConfig {
 	public int botIntervalSeconds = 30;
 	/** Red screen edges and a little camera shake when a nextbot gets close. */
 	public boolean proximityEffects = true;
+	/** How players move: "full" (bunny hopping), "lite" or "off" (plain Minecraft). */
+	public String movement = MovementMode.FULL.id();
 
 	/** The settings as one value, as sent between server and clients. Everyone on a server uses the server's. */
 	public record Values(double botSpeed, int roundSeconds, int headStartSeconds, int startBots, int maxBots,
-			int botIntervalSeconds, boolean proximityEffects) {
+			int botIntervalSeconds, boolean proximityEffects, MovementMode movement) {
 		public Values clamped() {
 			int max = Mth.clamp(maxBots, 1, 30);
 			return new Values(Mth.clamp(botSpeed, 2.0, 20.0), Mth.clamp(roundSeconds, 20, 3600),
 					Mth.clamp(headStartSeconds, 0, 60), Mth.clamp(startBots, 1, max), max,
-					Mth.clamp(botIntervalSeconds, 5, 600), proximityEffects);
+					Mth.clamp(botIntervalSeconds, 5, 600), proximityEffects, movement == null ? MovementMode.FULL : movement);
 		}
 	}
 
 	public synchronized Values values() {
 		return new Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
-				proximityEffects);
+				proximityEffects, MovementMode.byId(movement));
 	}
 
 	public synchronized void apply(Values v) {
@@ -56,6 +59,7 @@ public final class NextbotConfig {
 		maxBots = c.maxBots();
 		botIntervalSeconds = c.botIntervalSeconds();
 		proximityEffects = c.proximityEffects();
+		movement = c.movement().id();
 	}
 
 	/** Re-reads settings.json (after someone edited the file by hand). */
@@ -115,5 +119,6 @@ public final class NextbotConfig {
 		maxBots = Mth.clamp(maxBots, 1, 30);
 		startBots = Mth.clamp(startBots, 1, maxBots);
 		botIntervalSeconds = Mth.clamp(botIntervalSeconds, 5, 600);
+		movement = MovementMode.byId(movement == null ? "" : movement).id();
 	}
 }

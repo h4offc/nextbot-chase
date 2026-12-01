@@ -44,32 +44,6 @@ public final class SpawnFinder {
 		return null;
 	}
 
-	/**
-	 * A free spot right next to the player (1 to 3 blocks away, about their height), water included.
-	 * For a nextbot that got stuck close by: from here it can always reach them.
-	 */
-	@Nullable
-	public static Vec3 findSpotNextTo(ServerLevel level, ServerPlayer player, float width, float height, RandomSource random) {
-		Vec3 best = null;
-		for (int attempt = 0; attempt < 48 && best == null; attempt++) {
-			double angle = random.nextDouble() * Math.PI * 2;
-			double dist = 1.2 + random.nextDouble() * 1.8;
-			double x = player.getX() + Math.cos(angle) * dist;
-			double z = player.getZ() + Math.sin(angle) * dist;
-			for (int dy = 0; dy <= 1 && best == null; dy++) {
-				double y = Math.floor(player.getY()) + dy;
-				AABB box = new AABB(x - width / 2, y, z - width / 2, x + width / 2, y + height, z + width / 2);
-				BlockPos below = BlockPos.containing(x, y - 0.5, z);
-				boolean supported = !level.getBlockState(below).getCollisionShape(level, below).isEmpty()
-						|| !level.getFluidState(below).isEmpty() || !level.getFluidState(BlockPos.containing(x, y, z)).isEmpty();
-				if (supported && level.noCollision(box)) {
-					best = new Vec3(x, y, z);
-				}
-			}
-		}
-		return best;
-	}
-
 	@Nullable
 	private static BlockPos scanColumn(ServerLevel level, int x, int z, int fromY, int toY) {
 		fromY = Math.min(fromY, level.getMaxY() - 3);

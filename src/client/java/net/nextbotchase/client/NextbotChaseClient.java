@@ -17,7 +17,9 @@ import net.nextbotchase.client.bots.ClientBots;
 import net.nextbotchase.client.config.NextbotSettingsScreen;
 import net.nextbotchase.client.hud.NextbotHud;
 import net.nextbotchase.client.hud.ProximityEffect;
+import net.nextbotchase.client.movement.SourceMovement;
 import net.nextbotchase.client.movement.StepSmoothing;
+import net.nextbotchase.mixin.client.LivingEntityAccessor;
 import net.nextbotchase.client.ragdoll.DeathCam;
 import net.nextbotchase.client.ragdoll.RagdollRenderer;
 import net.nextbotchase.client.ragdoll.Ragdolls;
@@ -29,6 +31,7 @@ import net.nextbotchase.network.CaughtPayload;
 import net.nextbotchase.network.SettingsPayload;
 import net.nextbotchase.network.StatePayload;
 import net.nextbotchase.entity.RagdollEntity;
+import net.nextbotchase.game.RoundPhase;
 import net.nextbotchase.registry.ModEntities;
 
 public class NextbotChaseClient implements ClientModInitializer {
@@ -51,7 +54,8 @@ public class NextbotChaseClient implements ClientModInitializer {
 			BotSounds.playCaught(payload.botId(), payload.pos().x, payload.pos().y, payload.pos().z, payload.you());
 			RagdollEntity body = Ragdolls.spawn(payload);
 			if (payload.you() && body != null) {
-				DeathCam.start(body, payload.fling());
+				// In a round, the camera stays on the body until the round ends.
+				DeathCam.start(body, payload.fling(), ClientState.phase != RoundPhase.LOBBY);
 			}
 		});
 		// DISCONNECT can fire on the network thread; textures may only be freed on the render thread.
@@ -66,6 +70,12 @@ public class NextbotChaseClient implements ClientModInitializer {
 
 
 		KeyBindingHelper.registerKeyBinding(OPEN_SETTINGS);
+		ClientTickEvents.START_CLIENT_TICK.register(client -> {
+			// Bunny hopping: no jump delay, you hop again the instant you land.
+			if (client.player != null && SourceMovement.applies(client.player)) {
+				((LivingEntityAccessor) client.player).nextbotchase$setNoJumpDelay(0);
+			}
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			// Each nextbot carries its own looping chase sound (if it has one).
 			BotSounds.tick(client);

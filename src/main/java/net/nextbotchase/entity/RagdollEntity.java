@@ -6,6 +6,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -47,6 +49,8 @@ public class RagdollEntity extends Entity {
 	private static final int ITERATIONS = 10;
 	private static final double GRAVITY = 0.05;     // blocks per tick^2
 	private static final double RADIUS = 0.12;      // how close a joint gets to a block
+	private static final double BOUNCE = 0.5;       // share of speed kept when bouncing off a block
+	private static final double HARD_HIT = 0.05;    // per substep: faster than this bounces, slower settles
 	private static final AtomicInteger NEXT_ID = new AtomicInteger(-1_000_000);
 
 	private final double[][] pos = new double[JOINTS][3];
@@ -56,6 +60,9 @@ public class RagdollEntity extends Entity {
 	private final double[] spacerLength = new double[SPACERS.length];
 	private UUID playerId = new UUID(0, 0);
 	private int restingTicks;
+	/** Hardest hit this tick (for the thud sound). */
+	private double impact;
+	private int soundCooldown;
 	/** -1: stays until removed (until the round ends). */
 	private int lifetime = -1;
 
@@ -131,6 +138,18 @@ public class RagdollEntity extends Entity {
 				this.solveSticks();
 			}
 		}
+		// A thud when the body slams into something.
+		if (this.soundCooldown > 0) {
+			this.soundCooldown--;
+		} else if (this.impact > 0.12) {
+			double[] pelvis = this.pos[PELVIS];
+			boolean big = this.impact > 0.25;
+			this.level().playLocalSound(pelvis[0], pelvis[1], pelvis[2],
+					big ? SoundEvents.PLAYER_BIG_FALL : SoundEvents.PLAYER_SMALL_FALL, SoundSource.PLAYERS,
+					(float) Math.min(1.0, this.impact * 3), 0.9f + this.random.nextFloat() * 0.2f, false);
+			this.soundCooldown = 4;
+		}
+		this.impact = 0;
 		// Resting: the whole body moved less than a hair this tick.
 		double moved = 0;
 		for (int i = 0; i < JOINTS; i++) {
@@ -159,17 +178,23 @@ public class RagdollEntity extends Entity {
 			boolean hitY = !this.tryMove(p, 1, vy);
 			boolean hitZ = !this.tryMove(p, 2, vz);
 			if (hitY) {
-				o[1] = p[1] + vy * 0.3;              // small bounce
-				if (vy < 0) {                         // friction on the ground
-					o[0] = p[0] - vx * 0.25;
-					o[2] = p[2] - vz * 0.25;
+				// Hard hits bounce back with about half their speed and skid on; soft ones settle.
+				boolean hard = Math.abs(vy) > HARD_HIT;
+				o[1] = p[1] + vy * (hard ? BOUNCE : 0);
+				if (vy < 0) {
+					double keep = hard ? 0.7 : 0.25;  // ground friction
+					o[0] = p[0] - vx * keep;
+					o[2] = p[2] - vz * keep;
 				}
+				this.impact = Math.max(this.impact, Math.abs(vy));
 			}
 			if (hitX) {
-				o[0] = p[0] + vx * 0.3;
+				o[0] = p[0] + vx * (Math.abs(vx) > HARD_HIT ? BOUNCE : 0.1);
+				this.impact = Math.max(this.impact, Math.abs(vx));
 			}
 			if (hitZ) {
-				o[2] = p[2] + vz * 0.3;
+				o[2] = p[2] + vz * (Math.abs(vz) > HARD_HIT ? BOUNCE : 0.1);
+				this.impact = Math.max(this.impact, Math.abs(vz));
 			}
 		}
 	}

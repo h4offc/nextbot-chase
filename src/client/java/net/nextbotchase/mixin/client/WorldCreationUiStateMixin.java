@@ -11,6 +11,7 @@ public abstract class WorldCreationUiStateMixin implements NextbotWorldCreation 
 	@Unique
 	private boolean nextbotchase$nextbot;
 
+
 	@Override
 	public boolean nextbotchase$isNextbot() {
 		return this.nextbotchase$nextbot;

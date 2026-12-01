@@ -8,6 +8,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -35,13 +36,15 @@ import net.nextbotchase.game.SpawnFinder;
  * It steers itself along the path at an exact speed (no slow turning or speeding up like normal mobs).
  */
 public class NextbotEntity extends PathfinderMob {
+	/** Pathfinding only looks this far ahead; further away, the way is found in stages. */
+	private static final double PATH_STAGE = 96.0;
+	/** Jump speed when something is in the way: clears about 2 blocks. */
+	private static final double JUMP = 0.6;
 	private static final EntityDataAccessor<String> BOT_ID =
 			SynchedEntityData.defineId(NextbotEntity.class, EntityDataSerializers.STRING);
 	private static final EntityDataAccessor<Float> SIZE =
 			SynchedEntityData.defineId(NextbotEntity.class, EntityDataSerializers.FLOAT);
 
-	/** Beyond this distance a nextbot that cannot see its target sneaks closer by teleporting. */
-	private static final double CATCH_UP_DISTANCE = 56.0;
 
 	@Nullable
 	private ServerPlayer target;
@@ -50,7 +53,15 @@ public class NextbotEntity extends PathfinderMob {
 	private int retargetCooldown;
 	private int repathCooldown;
 	private int stuckTicks;
-	private int unseenFarTicks;
+	/** Ticks without getting any closer. */
+	private int noProgressTicks;
+	/** A spot to go round an obstacle by, and for how much longer. */
+	@Nullable
+	private BlockPos detour;
+	private int detourTicks;
+	private double bestDistance = Double.MAX_VALUE;
+	/** Where the target was when we last got closer to them. */
+	private Vec3 targetAnchor = Vec3.ZERO;
 	/** Open ground between us and the target: skip the path and run straight at them. */
 	private boolean straightToTarget;
 	private Vec3 lastProgressPos = Vec3.ZERO;
@@ -71,7 +82,7 @@ public class NextbotEntity extends PathfinderMob {
 		return Mob.createMobAttributes()
 				.add(Attributes.MAX_HEALTH, 20.0)
 				.add(Attributes.MOVEMENT_SPEED, 0.3)
-				.add(Attributes.FOLLOW_RANGE, 96.0)
+				.add(Attributes.FOLLOW_RANGE, 128.0)
 				.add(Attributes.STEP_HEIGHT, 1.1)
 				.add(Attributes.KNOCKBACK_RESISTANCE, 1.0)
 				.add(Attributes.SAFE_FALL_DISTANCE, 1024.0);
@@ -191,8 +202,21 @@ public class NextbotEntity extends PathfinderMob {
 		}
 
 		double distSq = this.distanceToSqr(target);
+		this.keepChunkLoaded(level);
 		this.chase(target, distSq);
-		this.handleCatchUp(level, target, distSq);
+		this.handleStuck(level, target, distSq);
+	}
+
+	/**
+	 * Nextbots find their own way to you, however far: they keep the ground under them loaded and running (the
+	 * way a flying ender pearl does), so they don't freeze when no player is near.
+	 */
+	private void keepChunkLoaded(ServerLevel level) {
+		if (this.tickCount % 20 == 0) {
+			// Radius 3: the chunk it's in and the ones around it keep running, so it can walk over a chunk border
+			// before the next refresh (with less, it would freeze on the border and never refresh again).
+			level.getChunkSource().addTicketWithRadius(TicketType.ENDER_PEARL, this.chunkPosition(), 3);
+		}
 	}
 
 	private double speedPerTick() {
@@ -200,21 +224,34 @@ public class NextbotEntity extends PathfinderMob {
 	}
 
 	private void chase(ServerPlayer target, double distSq) {
+		boolean detouring = this.detourTicks > 0 && this.detour != null;
+		if (detouring) {
+			this.detourTicks--;
+		}
 		if (--this.repathCooldown <= 0) {
 			this.repathCooldown = distSq < 16 * 16 ? 5 : 12;
-			this.path = this.getNavigation().createPath(target, 0);
+			if (detouring) {
+				// Stuck: try going round, via a spot off to the side.
+				this.path = this.getNavigation().createPath(this.detour, 0);
+			} else if (distSq > PATH_STAGE * PATH_STAGE) {
+				// Far away: find the way there in stages (pathfinding only looks so far ahead).
+				Vec3 toward = target.position().subtract(this.position()).normalize().scale(PATH_STAGE);
+				this.path = this.getNavigation().createPath(BlockPos.containing(this.position().add(toward)), 4);
+			} else {
+				this.path = this.getNavigation().createPath(target, 0);
+			}
 		}
 
 		if (this.tickCount % 4 == 0) {
-			this.straightToTarget = distSq < 40 * 40 && this.canWalkStraightTo(target.position());
+			this.straightToTarget = !detouring && distSq < 40 * 40 && this.canWalkStraightTo(target.position());
 		}
 		boolean inFluid = this.isInWater() || this.isInLava();
 		boolean targetInFluid = target.isInWater() || target.isInLava();
 		double speed = this.speedPerTick() * (inFluid ? 0.8 : 1.0);
 		Vec3 goal;
 		boolean goalIsTarget;
-		if (this.path == null || inFluid || targetInFluid || (distSq < 5 * 5 && this.hasLineOfSight(target))
-				|| this.straightToTarget) {
+		if (!detouring && (this.path == null || inFluid || targetInFluid || (distSq < 5 * 5 && this.hasLineOfSight(target))
+				|| this.straightToTarget)) {
 			// Straight at them: close by, in water, open ground, or no path at all.
 			goal = target.position();
 			goalIsTarget = true;
@@ -222,7 +259,7 @@ public class NextbotEntity extends PathfinderMob {
 			// Skip waypoints we'd reach this tick anyway, so the nextbot never slows down at them.
 			Path p = this.path;
 			double reach = Math.max(0.45, speed + 0.05);
-			while (!p.isDone()) {
+			while (p != null && !p.isDone()) {
 				Vec3 node = p.getNextEntityPos(this);
 				double dx = node.x - this.getX();
 				double dz = node.z - this.getZ();
@@ -232,10 +269,13 @@ public class NextbotEntity extends PathfinderMob {
 					break;
 				}
 			}
-			goalIsTarget = p.isDone();
-			goal = goalIsTarget ? target.position() : p.getNextEntityPos(this);
+			if (p == null) {
+				p = this.getNavigation().createPath(target, 0);
+			}
+			goalIsTarget = p == null || p.isDone();
+			goal = goalIsTarget ? (detouring ? Vec3.atBottomCenterOf(this.detour) : target.position()) : p.getNextEntityPos(this);
 			// Cut corners: head for the furthest of the next few waypoints we can walk to in a straight line.
-			for (int i = Math.min(p.getNodeCount() - 1, p.getNextNodeIndex() + 6); !goalIsTarget && i > p.getNextNodeIndex(); i--) {
+			for (int i = goalIsTarget ? 0 : Math.min(p.getNodeCount() - 1, p.getNextNodeIndex() + 6); !goalIsTarget && i > p.getNextNodeIndex(); i--) {
 				Vec3 node = Vec3.atBottomCenterOf(p.getNodePos(i));
 				if (this.canWalkStraightTo(node)) {
 					goal = node;
@@ -268,7 +308,7 @@ public class NextbotEntity extends PathfinderMob {
 				vy = Math.max(vy, 0.3);
 			}
 		} else if (this.onGround() && this.horizontalCollision) {
-			vy = 0.42; // hop over small obstacles the step-up can't handle
+			vy = JUMP; // jump over what the step-up can't handle: up to about 2 blocks
 		}
 		this.setDeltaMovement(vx, vy, vz);
 	}
@@ -314,49 +354,43 @@ public class NextbotEntity extends PathfinderMob {
 		return Math.abs(lastFloor - Mth.floor(to.y)) <= 1;
 	}
 
-	/** Keeps nextbots relentless: if stuck or left far behind, they reappear somewhere closer, out of sight. */
-	private void handleCatchUp(ServerLevel level, ServerPlayer target, double distSq) {
+	/**
+	 * Nextbots find their own way. When one gets stuck (a wall, a dead end) or stops getting any closer while you
+	 * stay put, it takes a detour: it heads for a spot off to one side for a few seconds, then tries again.
+	 */
+	private void handleStuck(ServerLevel level, ServerPlayer target, double distSq) {
 		if (this.tickCount % 20 != 0) {
 			return;
 		}
-
-		boolean far = distSq > CATCH_UP_DISTANCE * CATCH_UP_DISTANCE;
-		if (far && !target.hasLineOfSight(this)) {
-			this.unseenFarTicks += 20;
+		double dist = Math.sqrt(distSq);
+		if (dist < this.bestDistance - 1.0) {
+			this.bestDistance = dist;
+			this.noProgressTicks = 0;
+			this.targetAnchor = target.position();
 		} else {
-			this.unseenFarTicks = 0;
+			this.noProgressTicks += 20;
 		}
-
-		// Stuck: barely moved for a while without reaching them. (Also counts up close, or hiding right
-		// behind a wall would keep you safe forever.)
-		if (this.position().distanceToSqr(this.lastProgressPos) < 1.0 && distSq > 1.5 * 1.5) {
+		boolean hiding = target.position().distanceTo(this.targetAnchor) < 4;
+		if (this.position().distanceToSqr(this.lastProgressPos) < 1.0 && dist > 1.5) {
 			this.stuckTicks += 20;
 		} else {
 			this.stuckTicks = 0;
 		}
 		this.lastProgressPos = this.position();
 
-		if (this.unseenFarTicks >= 60 || this.stuckTicks >= 80) {
-			// Stuck close by: come back from another side, still close. Otherwise reappear out of sight.
-			// Stuck close by (a wall, a ledge, water in the way): come back right beside them.
-			boolean close = this.stuckTicks >= 80 && distSq < 10 * 10;
-			Vec3 beside = close ? SpawnFinder.findSpotNextTo(level, target, this.getBbWidth(), this.getBbHeight(), this.random) : null;
-			if (beside != null) {
-				this.teleportTo(beside.x, beside.y, beside.z);
-				this.path = null;
-				this.repathCooldown = 0;
-				this.unseenFarTicks = 0;
-				this.stuckTicks = 0;
-				return;
-			}
-			BlockPos spot = SpawnFinder.findSpotNear(level, target, 20, 32, this.random);
-			if (spot != null) {
-				this.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-				this.path = null;
-				this.repathCooldown = 0;
-			}
-			this.unseenFarTicks = 0;
+		if (this.detourTicks <= 0 && (this.stuckTicks >= 60 || (this.noProgressTicks >= 120 && hiding))) {
+			// Off to the left or right of the way to them, 6 to 14 blocks.
+			Vec3 toTarget = target.position().subtract(this.position());
+			Vec3 side = new Vec3(-toTarget.z, 0, toTarget.x).normalize().scale(this.random.nextBoolean() ? 1 : -1);
+			Vec3 spot = this.position().add(side.scale(6 + this.random.nextInt(9)))
+					.add(toTarget.normalize().scale(this.random.nextInt(5)));
+			this.detour = BlockPos.containing(spot);
+			this.detourTicks = 60;
+			this.path = null;
+			this.repathCooldown = 0;
 			this.stuckTicks = 0;
+			this.noProgressTicks = 0;
+			this.bestDistance = Double.MAX_VALUE;
 		}
 	}
 

@@ -14,7 +14,7 @@ public abstract class AbstractWidgetMixin {
 	@ModifyVariable(method = "setTooltip", at = @At("HEAD"), argsOnly = true)
 	private Tooltip nextbotchase$nextbotTooltip(Tooltip tooltip) {
 		if (this instanceof NextbotGameModeButton.NextbotModeButtonAccess access && access.nextbot$showsNextbot()) {
-			return NextbotGameModeButton.TOOLTIP;
+			return access.nextbot$tooltip();
 		}
 		return tooltip;
 	}

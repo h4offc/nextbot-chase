@@ -22,7 +22,10 @@ public abstract class LivingEntityMovementMixin {
 
 	@Inject(method = "travelInAir", at = @At("HEAD"), cancellable = true)
 	private void nextbotchase$sourceMovement(Vec3 input, CallbackInfo ci) {
-		if ((Object) this instanceof LocalPlayer player && SourceMovement.applies(player)) {
+		if (!((Object) this instanceof LocalPlayer player)) {
+			return;
+		}
+		if (SourceMovement.applies(player)) {
 			SourceMovement.travel(player, input, this.getEffectiveGravity());
 			ci.cancel();
 		}

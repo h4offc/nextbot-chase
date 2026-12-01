@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.client.ClientState;
@@ -96,9 +97,9 @@ public final class NextbotHud {
 		}
 		double speed = SourceMovement.horizontalSpeed(mc.player);
 		ChatFormatting color = speed > 7.5 ? ChatFormatting.AQUA : speed > 5.0 ? ChatFormatting.WHITE : ChatFormatting.GRAY;
-		graphics.drawCenteredString(mc.font, Component.literal(String.format("%.1f", speed)).withStyle(color)
-						.append(Component.literal(" b/s").withStyle(ChatFormatting.DARK_GRAY)),
-				graphics.guiWidth() / 2, graphics.guiHeight() - 34, 0xFFFFFFFF);
+		MutableComponent line = Component.literal(String.format("%.1f", speed)).withStyle(color)
+				.append(Component.literal(" b/s").withStyle(ChatFormatting.DARK_GRAY));
+		graphics.drawCenteredString(mc.font, line, graphics.guiWidth() / 2, graphics.guiHeight() - 34, 0xFFFFFFFF);
 	}
 
 	private static void drawHeader(GuiGraphics graphics, Font font, int centerX, int y) {
