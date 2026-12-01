@@ -38,6 +38,8 @@ import net.nextbotchase.entity.NextbotEntity;
 import net.nextbotchase.game.ChaseGame;
 import net.nextbotchase.game.RoundPhase;
 import net.nextbotchase.registry.ModEntities;
+import net.nextbotchase.world.MegastructureGenerator;
+import net.nextbotchase.world.ModWorldgen;
 
 /**
  * Not a test: records the screenshots and the chase clip for the Modrinth page.
@@ -92,6 +94,10 @@ public class ShowcaseGameTest implements FabricClientGameTest {
 			}, 200);
 			outdoors(context, world);
 			chase(context, world);
+			context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 20);
+			context.waitTicks(20);
+			megastructure(context, world);
+			escape(context, world);
 		}
 		try {
 			Files.writeString(this.frames.resolve("timings.txt"), this.timings);
@@ -331,10 +337,121 @@ public class ShowcaseGameTest implements FabricClientGameTest {
 		}
 		context.getInput().releaseKey(o -> o.keyDown);
 
-		// Part 3: the death cam follows the flung body, then the "caught" title.
+		// Part 3: the death cam follows the flung body. Without the HUD, so the titles don't cover it.
+		context.runOnClient(mc -> mc.options.hideGui = true);
 		for (int i = 0; i < 60; i++) {
 			record(context, context.computeOnClient(mc -> DeathCam.isActive()) ? "deathcam" : "after");
 		}
+		context.runOnClient(mc -> mc.options.hideGui = false);
+	}
+
+	/** A nextbot waiting on a catwalk across one of the Megastructure's pits. */
+	private void megastructure(ClientGameTestContext context, TestSingleplayerContext world) {
+		var server = world.getServer();
+		server.runCommand("nextbot map megastructure");
+		context.waitFor(mc -> mc.level != null && mc.level.dimension() == ModWorldgen.MEGASTRUCTURE, 200);
+		server.runCommand("gamemode creative @a"); // creative players aren't hunted: the nextbot holds still
+		context.waitTicks(20 * 6);
+		BlockPos pit = MegastructureGenerator.findPitHall(8);
+		int floor = MegastructureGenerator.FLOOR;
+		server.runCommand("tp @a " + (pit.getX() + 1) + ".5 " + floor + " " + (pit.getZ() + 11) + ".9 -90 8");
+		context.runOnClient(mc -> {
+			mc.player.getAbilities().flying = true;
+			mc.player.onUpdateAbilities();
+		});
+		context.waitTicks(20 * 4);
+		server.runCommand("execute in nextbotchase:megastructure run summon nextbotchase:nextbot " + (pit.getX() + 13) + ".5 "
+				+ floor + " " + (pit.getZ() + 12) + ".0");
+		context.waitTicks(3);
+		setAllBots(server, "watcher");
+		context.runOnClient(mc -> mc.options.hideGui = true);
+		context.waitTicks(40);
+		shot(context, "megastructure");
+		context.runOnClient(mc -> mc.options.hideGui = false);
+		server.runCommand("kill @e[type=nextbotchase:nextbot]");
+		server.runCommand("gamemode adventure @a");
+		context.waitTicks(10);
+	}
+
+	/** An Escape round: a glowing key with the HUD pointing at it, then the open exit. */
+	private void escape(ClientGameTestContext context, TestSingleplayerContext world) {
+		var server = world.getServer();
+		NextbotConfig config = NextbotConfig.get();
+		config.apply(new NextbotConfig.Values(2.5, 300, 0, 1, 1, 600, true, net.nextbotchase.game.MovementMode.FULL,
+				net.nextbotchase.game.ChaseMode.ESCAPE, 6));
+		server.runCommand("tp @a 12.5 " + MegastructureGenerator.FLOOR + " 12.5");
+		context.waitTicks(20);
+		server.runCommand("nextbot start escape 300 1");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.RUNNING && ClientState.keysTotal > 0, 20 * 10);
+		setAllBots(server, "gloom");
+		context.waitTicks(80); // let the "RUN!" title fade
+		server.runCommand("gamemode creative @a"); // not hunted for a moment: the nextbot holds still for the picture
+		List<double[]> keys = server.computeOnServer(srv -> NextbotClientGameTest.escapeMarkers(srv, "item_display"));
+		// Look at the nearest key from a few blocks away, with the nextbot coming up behind it.
+		double[] key = keys.get(0);
+		double kx = key[0], ky = key[1] - 0.7, kz = key[2];
+		double[] view = openSide(server, kx, ky, kz, 5);
+		server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f facing %.2f %.2f %.2f",
+				view[0], ky, view[1], kx, ky + 0.35, kz));
+		server.runOnServer(srv -> {
+			for (NextbotEntity bot : srv.getLevel(ModWorldgen.MEGASTRUCTURE).getEntities(ModEntities.NEXTBOT, b -> true)) {
+				bot.teleportTo(kx + (kx - view[0]) * 1.8, ky, kz + (kz - view[1]) * 1.8);
+			}
+		});
+		context.waitTicks(30);
+		context.runOnClient(mc -> mc.gui.getChat().clearMessages(false));
+		context.waitTicks(10);
+		shot(context, "escape-key");
+		server.runCommand("gamemode adventure @a");
+
+		// Collect them all, then look at the exit.
+		for (double[] k : keys) {
+			server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f", k[0], k[1] - 0.7, k[2]));
+			context.waitTicks(4);
+		}
+		context.waitFor(mc -> ClientState.exit != null, 60);
+		var exit = context.computeOnClient(mc -> ClientState.exit);
+		double[] exitView = openSide(server, exit.x, exit.y, exit.z, 9);
+		server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f facing %.2f %.2f %.2f",
+				exitView[0], exit.y, exitView[1], exit.x, exit.y + 2.2, exit.z));
+		server.runCommand("kill @e[type=nextbotchase:nextbot]"); // a quiet moment for the picture
+		context.waitTicks(40);
+		context.runOnClient(mc -> mc.gui.getChat().clearMessages(false));
+		context.waitTicks(10);
+		shot(context, "escape-exit");
+		server.runCommand("nextbot stop");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 100);
+	}
+
+	/** A spot {@code distance} blocks to one side of (x, y, z) with open floor in between. */
+	private static double[] openSide(net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server,
+			double x, double y, double z, int distance) {
+		return server.computeOnServer(srv -> {
+			var level = srv.getPlayerList().getPlayers().get(0).level();
+			double[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+			for (double[] d : sides) {
+				boolean clear = true;
+				for (int step = 1; step <= distance && clear; step++) {
+					BlockPos pos = BlockPos.containing(x + d[0] * step, y, z + d[1] * step);
+					clear = level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir()
+							&& !level.getBlockState(pos.below()).isAir();
+				}
+				if (clear) {
+					return new double[] {x + d[0] * distance, z + d[1] * distance};
+				}
+			}
+			return new double[] {x + distance, z};
+		});
+	}
+
+	private static void setAllBots(net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server, String id) {
+		server.runOnServer(srv -> {
+			for (ServerLevel level : srv.getAllLevels()) {
+				for (NextbotEntity bot : level.getEntities(ModEntities.NEXTBOT, b -> true)) {
+					bot.setBot(id);
+				}
+			}
+		});
 	}
 
 	private static NextbotEntity nearest(net.minecraft.client.Minecraft mc) {

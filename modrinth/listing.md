@@ -27,8 +27,11 @@ Upload the files from `gallery/` with these titles and descriptions. Mark `01-ru
 |---|---|---|
 | `01-run.png` | Run! | A round starts in a backrooms-style hall, and nextbot is already right behind you. |
 | `02-look-back.png` | Don't look back | The screen edges turn red and shake as a nextbot closes in. |
-| `03-jumpscare.png` | Caught | Get touched by a nextbot and it fills your screen. (Up to 0.1.0-beta.1; later versions fling your body as a ragdoll instead.) |
+| `03-caught.png` | Caught | Get touched by a nextbot and your body is flung away as a ragdoll. The camera stays on it until the round ends. |
 | `04-nextbots-outdoors.png` | Make your own nextbots | Any PNG or animated GIF can be a nextbot. These three were added through the in-game menu. |
+| `05-megastructure.png` | The Megastructure | An endless concrete complex of giant halls and pits with catwalks. Something is waiting on the other side. |
+| `06-escape-keys.png` | Find the keys | In Escape, glowing keys are hidden around you, and the HUD points to the nearest one. |
+| `07-escape-exit.png` | Get out | Once every key is found, an exit opens far away. Reach it before the nextbots reach you. |
 
 ## Project settings
 

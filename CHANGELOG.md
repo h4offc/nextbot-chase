@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- The death camera no longer goes into walls, and no longer starts inside your own body for a moment.
+
 ## 0.1.0-beta.2
 
 ### New mode: Escape
