@@ -6,7 +6,7 @@
 you can sprint, and catch you the moment they touch you. No weapons, no health bar. Just you, your legs, and
 whatever is grinning behind you.
 
-> **Beta:** this is the first public version. Please report bugs and ideas in the [issue tracker](https://github.com/h4offc/nextbot-chase/issues)!
+> **Beta:** the mod is still growing, and your feedback decides what comes next. Please report bugs and ideas in the [issue tracker](https://github.com/h4offc/nextbot-chase/issues)!
 
 ## Features
 
@@ -14,8 +14,8 @@ whatever is grinning behind you.
   None of the mod's gameplay ever touches your other worlds.
 - **Survive rounds.** Get a head start, then outlast the nextbots until the timer runs out. More of them join over
   time. Get caught and you watch the rest of the round.
-- **Escape rounds.** Find the glowing keys hidden around you while you're hunted (the HUD points to the nearest
-  one). Once your team has them all, an exit opens far away: reach it to escape before the nextbots get you.
+- **Escape rounds.** Find the glowing keys hidden around you while you're hunted; the HUD points you to the
+  nearest one. Once your team has them all, an exit opens far away: reach it to escape before the nextbots get you.
 - **Three movement modes.** Garry's Mod bunny hopping and air strafing, an easy bhop, or plain Minecraft.
   A speedometer shows how fast you're going.
 - **The Megastructure.** An endless, procedurally generated concrete complex: giant halls, pits with catwalks,
@@ -24,7 +24,8 @@ whatever is grinning behind you.
   own **chase sound** and **caught sound** (.ogg). Change its name, speed and size, or switch it off.
 - **Multiplayer ready.** Pictures and sounds are sent to players automatically when they join. Everyone on a server
   plays with the same settings, and operators can change them in game.
-- **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll; the camera stays on it.
+- **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll. The camera stays on it until
+  the round ends.
 - **Atmosphere.** A nextbot's chase sound swells as it closes in, and the screen edges turn red and shake when
   it's near (can be switched off).
 - **Nothing but running.** No health, hunger, fall damage, mobs, portals, pop-ups or day/night cycle in Nextbot
@@ -65,7 +66,7 @@ distance. On a server, put nextbots in the server's `config/nextbotchase/nextbot
 ## Coming later
 
 - More modes: **Infection**, **Darkness** and **Hide and Seek**
-- Procedurally generated chase maps
+- More maps to run through
 - Newer Minecraft versions
 
 ## Requirements
@@ -73,5 +74,3 @@ distance. On a server, put nextbots in the server's `config/nextbotchase/nextbot
 - Minecraft **1.21.11** with **Fabric Loader**
 - **[Fabric API](https://modrinth.com/mod/fabric-api)**
 - [Mod Menu](https://modrinth.com/mod/modmenu) (optional, adds a settings button)
-
-Source code: [GitHub](https://github.com/h4offc/nextbot-chase) · License: MIT

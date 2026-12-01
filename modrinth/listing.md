@@ -10,7 +10,7 @@ picture at 128×128 in `src/main/resources/assets/nextbotchase/icon.png`.
 ## Summary (max 256 characters)
 
 ```
-Adds a Nextbot game mode: survive rounds against nextbots, flat pictures that chase you down. Garry's Mod-style movement with bunny hopping, your own PNG/GIF nextbots and sounds, and multiplayer support.
+Adds a Nextbot game mode: outlast the nextbots or find the keys and escape while flat pictures chase you down. Garry's Mod-style bunny hopping and ragdoll deaths, your own PNG/GIF nextbots and sounds, and multiplayer support.
 ```
 
 ## Description
