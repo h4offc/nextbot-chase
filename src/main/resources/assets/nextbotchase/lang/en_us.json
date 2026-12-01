@@ -49,7 +49,6 @@
 	"nextbotchase.settings.max_bots": "Max nextbots: %s",
 	"nextbotchase.settings.start_bots": "Nextbots at start: %s",
 	"nextbotchase.settings.bot_interval": "New nextbot every: %s s",
-	"nextbotchase.settings.jumpscare": "Jumpscare",
 	"nextbotchase.settings.manage_bots": "Manage nextbots...",
 	"nextbotchase.bots.title": "Nextbots",
 	"nextbotchase.bots.drop_hint": "Drag & drop .png or .gif files here to add nextbots",

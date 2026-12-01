@@ -31,7 +31,7 @@ import net.nextbotchase.client.bots.ClientBots;
 import net.nextbotchase.client.config.BotEditScreen;
 import net.nextbotchase.client.config.BotListScreen;
 import net.nextbotchase.client.config.NextbotSettingsScreen;
-import net.nextbotchase.client.hud.Jumpscare;
+import net.nextbotchase.client.ragdoll.DeathCam;
 import net.nextbotchase.client.worldcreation.NextbotWorldCreation;
 import net.nextbotchase.config.NextbotConfig;
 import net.nextbotchase.entity.NextbotEntity;
@@ -272,7 +272,7 @@ public class ShowcaseGameTest implements FabricClientGameTest {
 		world.getServer().runCommand("gamemode adventure @a");
 		context.waitTicks(10);
 		context.waitTicks(40);
-		NextbotConfig.get().apply(new NextbotConfig.Values(7.5, 180, 0, 1, 1, 600, true, true));
+		NextbotConfig.get().apply(new NextbotConfig.Values(7.5, 180, 0, 1, 1, 600, true));
 		context.runOnClient(mc -> {
 			mc.player.setYRot(0);
 			mc.player.setXRot(0);
@@ -331,9 +331,9 @@ public class ShowcaseGameTest implements FabricClientGameTest {
 		}
 		context.getInput().releaseKey(o -> o.keyDown);
 
-		// Part 3: the jumpscare, then the "caught" title.
+		// Part 3: the death cam follows the flung body, then the "caught" title.
 		for (int i = 0; i < 60; i++) {
-			record(context, context.computeOnClient(mc -> Jumpscare.isActive()) ? "scare" : "after");
+			record(context, context.computeOnClient(mc -> DeathCam.isActive()) ? "deathcam" : "after");
 		}
 	}
 

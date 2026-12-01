@@ -37,6 +37,12 @@ are sent to them when they join.
   smoothly instead of snapping.
 - Your speed is shown above the hotbar.
 
+### Getting caught
+
+Like in Garry's Mod: when a nextbot touches you, your body is flung away as a ragdoll that tumbles, bounces off
+blocks and lands. Everyone nearby sees it, and your camera follows your body for a few seconds before you start
+spectating. Bodies stay where they fell until the round ends.
+
 ### Commands (operators, or the singleplayer world owner)
 
 | Command | What it does |
@@ -60,8 +66,8 @@ are sent to them when they join.
 
 Press **N** in a Nextbot world (or use the settings button in Mod Menu) to:
 
-- change nextbot speed, round length, head start, how many nextbots come and how often, and turn the jumpscare and
-  the proximity effects (red screen edges and camera shake when a nextbot is close) on or off;
+- change nextbot speed, round length, head start, how many nextbots come and how often, and turn the proximity
+  effects (red screen edges and camera shake when a nextbot is close) on or off;
 - **manage nextbots:** add your own from a **.png or animated .gif** (use the *Add nextbot...* button, or drag
   files onto the window; big pictures and GIFs are scaled down automatically), rename them, change their speed and size, give each its own **chase sound** and
   **caught sound** (.ogg; stereo files are turned into mono automatically so they fade with distance), or switch
@@ -99,7 +105,7 @@ The mod jar ends up in `build/libs/nextbotchase-<version>.jar`.
 
 - `gradlew runClient` starts Minecraft with the mod for testing.
 - `gradlew runClientGameTest` runs the automated in-game test. It checks the Create World button, the menus,
-  GIF nextbots, no mobs, movement speeds, nextbot speed, chasing into water and the jumpscare, and saves
+  GIF nextbots, no mobs, movement speeds, nextbot speed, chasing into water, ragdolls and the death cam, and saves
   screenshots to `build/run/clientGameTest/screenshots/`.
 
 ## License

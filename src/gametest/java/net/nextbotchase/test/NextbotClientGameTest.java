@@ -27,7 +27,10 @@ import net.nextbotchase.client.bots.GifDecoder;
 import net.nextbotchase.client.config.BotEditScreen;
 import net.nextbotchase.client.config.BotListScreen;
 import net.nextbotchase.client.config.NextbotSettingsScreen;
-import net.nextbotchase.client.hud.Jumpscare;
+import net.nextbotchase.client.ragdoll.DeathCam;
+import net.nextbotchase.client.ragdoll.Ragdolls;
+import net.nextbotchase.entity.RagdollEntity;
+import net.nextbotchase.network.CaughtPayload;
 import net.nextbotchase.client.movement.SourceMovement;
 import net.nextbotchase.client.worldcreation.NextbotGameModeButton;
 import net.nextbotchase.client.worldcreation.NextbotWorldCreation;
@@ -186,6 +189,8 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		midAirLedge(context, singleplayer);
 		botSpeed(context, singleplayer);
 		customChaseSound(context, singleplayer);
+		ragdollPhysics(context);
+		walledPit(context, singleplayer);
 		waterRound(context, singleplayer);
 	}
 
@@ -230,11 +235,11 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 	/** The world owner changes a setting in the menu: the server saves it and sends it back to everyone. */
 	private void settingsSync(ClientGameTestContext context) {
 		check(ClientState.canEditSettings, "the world owner should be allowed to change settings");
-		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true, true);
+		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 7.5, 40);
 		check(NextbotConfig.get().botSpeed == 7.5, "the server should have saved the new speed");
-		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true, true);
+		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(restore, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 6.8, 40);
 	}
@@ -342,6 +347,65 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		context.waitTicks(5);
 	}
 
+	/** A flung body flies, lands on the ground without falling through, and stays in one piece. */
+	private void ragdollPhysics(ClientGameTestContext context) {
+		double[] start = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getY(), mc.player.getZ()});
+		context.runOnClient(mc -> Ragdolls.spawn(new CaughtPayload("test", mc.player.getUUID(), mc.player.position().add(0, 0, 2),
+				0, new Vec3(0, 0.45, 0.5), false)));
+		context.waitTicks(80);
+		RagdollEntity body = context.computeOnClient(mc -> Ragdolls.bodies().get(Ragdolls.bodies().size() - 1));
+		double flown = context.computeOnClient(mc -> Math.hypot(body.getX() - start[0], body.getZ() - start[2]));
+		double lowest = context.computeOnClient(mc -> body.lowestY());
+		double spine = context.computeOnClient(mc -> body.joint(RagdollEntity.HEAD, 1).distanceTo(body.joint(RagdollEntity.PELVIS, 1)));
+		boolean resting = context.computeOnClient(mc -> body.isResting());
+		NextbotChase.LOGGER.info("[test] ragdoll: flew {} blocks, lowest point {} (ground {}), head-pelvis {}, resting {}",
+				fmt(flown), fmt(lowest), fmt(start[1]), fmt(spine), resting);
+		check(flown > 3, "the body should be flung away, it moved " + fmt(flown));
+		check(lowest > start[1] - 0.3, "the body should lie on the ground, not sink into it (lowest " + fmt(lowest) + ")");
+		check(Math.abs(spine - 1.25) < 0.25, "the body should stay in one piece (head to pelvis " + fmt(spine) + ")");
+		context.runOnClient(mc -> Ragdolls.clear());
+
+		// A close look: a gentle toss right in front of the camera.
+		context.runOnClient(mc -> {
+			mc.player.setYRot(0);
+			mc.player.setXRot(35);
+			Ragdolls.spawn(new CaughtPayload("test", mc.player.getUUID(), mc.player.position().add(0, 0, 2.5), 90,
+					new Vec3(0.05, 0.3, 0.08), false));
+		});
+		context.waitTicks(8);
+		context.takeScreenshot("nb-06-ragdoll-flying");
+		context.waitTicks(50);
+		context.takeScreenshot("nb-06-ragdoll-landed");
+		context.runOnClient(mc -> Ragdolls.clear());
+	}
+
+	/**
+	 * Hiding in a water pit behind a wall the nextbot can't climb doesn't save you either: a nextbot stuck close by
+	 * comes back right beside you.
+	 */
+	private void walledPit(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		int[] p = context.computeOnClient(mc -> new int[] {mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ()});
+		String c = p[0] + " " + p[1] + " " + p[2];
+		java.util.function.BiFunction<int[], int[], String> box = (a, b) -> (p[0] + a[0]) + " " + (p[1] + a[1]) + " " + (p[2] + a[2])
+				+ " " + (p[0] + b[0]) + " " + (p[1] + b[1]) + " " + (p[2] + b[2]);
+		var server = singleplayer.getServer();
+		server.runCommand("fill " + box.apply(new int[] {-3, 0, -3}, new int[] {3, 1, 3}) + " minecraft:stone");
+		server.runCommand("fill " + box.apply(new int[] {-2, 0, -2}, new int[] {2, 3, 2}) + " minecraft:air");
+		server.runCommand("fill " + box.apply(new int[] {-1, -3, -1}, new int[] {1, -1, 1}) + " minecraft:water");
+		server.runCommand("tp @a " + p[0] + ".5 " + (p[1] - 2.5) + " " + p[2] + ".5");
+		context.waitTicks(10);
+		int before = DeathCam.startedCount;
+		server.runCommand("execute as @a at @s run nextbot spawn");
+		context.waitFor(mc -> DeathCam.startedCount > before, 20 * 20);
+		NextbotChase.LOGGER.info("[test] walled pit: caught");
+		server.runCommand("kill @e[type=nextbotchase:nextbot]");
+		server.runCommand("fill " + box.apply(new int[] {-3, -3, -3}, new int[] {3, 1, 3}) + " minecraft:air");
+		server.runCommand("fill " + box.apply(new int[] {-3, -3, -3}, new int[] {3, -1, 3}) + " minecraft:stone");
+		server.runCommand("tp @a " + c);
+		context.runOnClient(mc -> Ragdolls.clear());
+		context.waitTicks(70); // let the death cam finish
+	}
+
 	/** Standing in a pond doesn't save you anymore. */
 	private void waterRound(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
 		NextbotConfig.get().headStartSeconds = 2;
@@ -349,15 +413,15 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		singleplayer.getServer().runCommand("execute as @a at @s run tp @s ~ ~-1.5 ~");
 		context.waitTicks(20);
 		check(context.computeOnClient(mc -> mc.player.isInWater()), "player should be in the pond");
-		context.takeScreenshot("nb-06-in-water");
+		context.takeScreenshot("nb-07-in-water");
 
-		int jumpscaresBefore = Jumpscare.shownCount;
+		int deathCamsBefore = DeathCam.startedCount;
 		singleplayer.getServer().runCommand("nextbot start survive 60 1");
 		context.waitFor(mc -> ClientState.phase == RoundPhase.RUNNING, 20 * 10);
 		context.waitTicks(30);
 		faceNearestBot(context);
 		context.waitTicks(2);
-		context.takeScreenshot("nb-07-hunting");
+		context.takeScreenshot("nb-08-hunting");
 
 		for (int i = 0; i < 20 && !context.computeOnClient(mc -> ClientState.caught); i++) {
 			String where = context.computeOnClient(mc -> {
@@ -372,13 +436,16 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		int lasted = context.computeOnClient(mc -> ClientState.ticksLeft);
 		NextbotChase.LOGGER.info("[test] caught in the pond, {} ticks left", lasted);
 		context.waitTicks(1);
-		check(Jumpscare.shownCount > jumpscaresBefore, "the jumpscare should show when caught");
-		context.waitTicks(4);
-		context.takeScreenshot("nb-08-jumpscare");
+		check(DeathCam.startedCount > deathCamsBefore, "the death cam should start when caught");
+		check(!context.computeOnClient(mc -> Ragdolls.bodies().isEmpty()), "the caught player's body should be flung");
+		context.waitTicks(12);
+		check(context.computeOnClient(mc -> DeathCam.isActive()), "the death cam should follow the body for a while");
+		context.takeScreenshot("nb-10-death-cam");
 		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 15);
 		context.waitTicks(10);
 		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.ADVENTURE), "back to Adventure after the round");
-		context.takeScreenshot("nb-09-lobby");
+		check(context.computeOnClient(mc -> Ragdolls.bodies().isEmpty()), "bodies should be cleared when the round ends");
+		context.takeScreenshot("nb-11-lobby");
 	}
 
 	private static long countMobs(Minecraft mc) {

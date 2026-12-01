@@ -338,11 +338,18 @@ public class NextbotEntity extends PathfinderMob {
 
 		if (this.unseenFarTicks >= 60 || this.stuckTicks >= 80) {
 			// Stuck close by: come back from another side, still close. Otherwise reappear out of sight.
+			// Stuck close by (a wall, a ledge, water in the way): come back right beside them.
 			boolean close = this.stuckTicks >= 80 && distSq < 10 * 10;
-			BlockPos spot = close ? SpawnFinder.findSpotNear(level, target, 3, 8, this.random) : null;
-			if (spot == null) {
-				spot = SpawnFinder.findSpotNear(level, target, 20, 32, this.random);
+			Vec3 beside = close ? SpawnFinder.findSpotNextTo(level, target, this.getBbWidth(), this.getBbHeight(), this.random) : null;
+			if (beside != null) {
+				this.teleportTo(beside.x, beside.y, beside.z);
+				this.path = null;
+				this.repathCooldown = 0;
+				this.unseenFarTicks = 0;
+				this.stuckTicks = 0;
+				return;
 			}
+			BlockPos spot = SpawnFinder.findSpotNear(level, target, 20, 32, this.random);
 			if (spot != null) {
 				this.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
 				this.path = null;

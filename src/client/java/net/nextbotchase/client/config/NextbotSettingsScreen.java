@@ -42,7 +42,6 @@ public class NextbotSettingsScreen extends Screen {
 	private int startBots;
 	private int maxBots;
 	private int botIntervalSeconds;
-	private boolean jumpscare;
 	private boolean proximityEffects;
 	private boolean changed;
 
@@ -59,13 +58,12 @@ public class NextbotSettingsScreen extends Screen {
 		this.startBots = v.startBots();
 		this.maxBots = v.maxBots();
 		this.botIntervalSeconds = v.botIntervalSeconds();
-		this.jumpscare = v.jumpscare();
 		this.proximityEffects = v.proximityEffects();
 	}
 
 	private NextbotConfig.Values values() {
 		return new NextbotConfig.Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
-				jumpscare, proximityEffects).clamped();
+				proximityEffects).clamped();
 	}
 
 	@Override
@@ -92,11 +90,8 @@ public class NextbotSettingsScreen extends Screen {
 		settingWidgets.add(new RangeSlider(right, y, w, 20, 5, 120, 5, botIntervalSeconds,
 				v -> Component.translatable("nextbotchase.settings.bot_interval", (int) v), v -> set(() -> botIntervalSeconds = (int) v)));
 		y += 24;
-		settingWidgets.add(CycleButton.onOffBuilder(jumpscare)
-				.create(left, y, w, 20, Component.translatable("nextbotchase.settings.jumpscare"),
-						(button, value) -> set(() -> jumpscare = value)));
 		settingWidgets.add(CycleButton.onOffBuilder(proximityEffects)
-				.create(right, y, w, 20, Component.translatable("nextbotchase.settings.proximity"),
+				.create(this.width / 2 - w / 2, y, w, 20, Component.translatable("nextbotchase.settings.proximity"),
 						(button, value) -> set(() -> proximityEffects = value)));
 		y += 24;
 		for (AbstractWidget widget : settingWidgets) {

@@ -20,8 +20,8 @@ whatever is grinning behind you.
   own **chase sound** and **caught sound** (.ogg). Change its name, speed and size, or switch it off.
 - **Multiplayer ready.** Pictures and sounds are sent to players automatically when they join. Everyone on a server
   plays with the same settings, and operators can change them in game.
-- **Atmosphere.** A jumpscare when you're caught, and the screen edges turn red and shake as a nextbot gets close.
-  Both can be switched off.
+- **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll, while the camera follows it.
+- **Atmosphere.** The screen edges turn red and shake as a nextbot gets close (can be switched off).
 - **Nothing but running.** No health, hunger, fall damage, mobs, portals, pop-ups or day/night cycle in Nextbot
   worlds. Time stays at noon.
 

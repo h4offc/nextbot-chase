@@ -24,12 +24,11 @@ public record SettingsPayload(NextbotConfig.Values values, boolean canEdit) impl
 				buf.writeVarInt(v.startBots());
 				buf.writeVarInt(v.maxBots());
 				buf.writeVarInt(v.botIntervalSeconds());
-				buf.writeBoolean(v.jumpscare());
 				buf.writeBoolean(v.proximityEffects());
 				buf.writeBoolean(p.canEdit);
 			},
 			buf -> new SettingsPayload(new NextbotConfig.Values(buf.readDouble(), buf.readVarInt(), buf.readVarInt(),
-					buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean()).clamped(),
+					buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean()).clamped(),
 					buf.readBoolean()));
 
 	@Override

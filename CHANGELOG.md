@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0-beta.2 (not released yet)
+
+- **Garry's Mod-style deaths:** a caught player's body is flung away as a ragdoll (with their skin) that tumbles,
+  bounces and lands. Everyone nearby sees it, and the caught player's camera follows it for a few seconds.
+  Bodies stay until the round ends.
+- The jumpscare and its setting are gone (the ragdoll replaces it).
+- Nextbots that get stuck right next to you (behind a wall, above a pond) now come back beside you.
+- Playtesting: `gradlew installPlaytest` puts the latest build into a Prism Launcher instance.
+
 ## 0.1.0-beta.1
 
 First public beta, for Minecraft 1.21.11 (Fabric).

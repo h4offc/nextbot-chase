@@ -21,7 +21,6 @@ public final class NextbotHud {
 	private static final Identifier ROUND_INFO = Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "round_info");
 	private static final Identifier SPEEDOMETER = Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "speedometer");
 	private static final Identifier PROXIMITY = Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "proximity");
-	private static final Identifier JUMPSCARE = Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "jumpscare");
 
 	private NextbotHud() {
 	}
@@ -38,7 +37,6 @@ public final class NextbotHud {
 		HudElementRegistry.attachElementAfter(VanillaHudElements.BOSS_BAR, ROUND_INFO, NextbotHud::render);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, SPEEDOMETER, NextbotHud::renderSpeed);
 		HudElementRegistry.attachElementBefore(VanillaHudElements.MISC_OVERLAYS, PROXIMITY, ProximityEffect::render);
-		HudElementRegistry.addLast(JUMPSCARE, Jumpscare::render);
 	}
 
 	private static void hideInNextbotMode(Identifier element) {

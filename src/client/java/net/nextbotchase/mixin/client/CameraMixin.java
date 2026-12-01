@@ -14,12 +14,19 @@ import net.minecraft.world.phys.Vec3;
 import net.nextbotchase.client.ClientState;
 import net.nextbotchase.client.hud.ProximityEffect;
 import net.nextbotchase.client.movement.StepSmoothing;
+import net.nextbotchase.client.ragdoll.DeathCam;
 
-/** Smooth step-ups and the nearby-nextbot camera shake, in Nextbot worlds only. */
+/** Smooth step-ups, the nearby-nextbot camera shake and the death cam, in Nextbot worlds only. */
 @Mixin(Camera.class)
 public abstract class CameraMixin {
 	@Shadow
+	private boolean detached;
+
+	@Shadow
 	protected abstract void setPosition(double x, double y, double z);
+
+	@Shadow
+	protected abstract void setRotation(float yaw, float pitch);
 
 	@Shadow
 	public abstract Vec3 position();
@@ -28,6 +35,14 @@ public abstract class CameraMixin {
 	private void nextbotchase$adjustCamera(Level level, Entity entity, boolean detached, boolean mirrored, float partialTick,
 			CallbackInfo ci) {
 		if (!(entity instanceof LocalPlayer) || !ClientState.modeEnabled) {
+			return;
+		}
+		if (DeathCam.isActive()) {
+			// Caught: watch your own body fly.
+			double[] cam = DeathCam.frame(this.position(), partialTick);
+			this.detached = true; // no hand in view
+			this.setRotation((float) cam[3], (float) cam[4]);
+			this.setPosition(cam[0], cam[1], cam[2]);
 			return;
 		}
 		double down = StepSmoothing.cameraOffset();

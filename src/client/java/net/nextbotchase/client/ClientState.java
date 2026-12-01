@@ -7,6 +7,7 @@ import net.nextbotchase.network.SettingsPayload;
 import net.nextbotchase.game.ModeRules;
 import net.nextbotchase.game.RoundPhase;
 import net.nextbotchase.network.StatePayload;
+import net.nextbotchase.client.ragdoll.Ragdolls;
 
 /** What the client currently knows about the Nextbot world, from the server's state packets. */
 public final class ClientState {
@@ -33,7 +34,11 @@ public final class ClientState {
 		modeEnabled = p.modeEnabled();
 		ModeRules.clientEnabled = p.modeEnabled();
 		RoundPhase[] phases = RoundPhase.values();
+		RoundPhase previous = phase;
 		phase = p.phase() >= 0 && p.phase() < phases.length ? phases[p.phase()] : RoundPhase.LOBBY;
+		if (previous != RoundPhase.LOBBY && phase == RoundPhase.LOBBY) {
+			Ragdolls.clear(); // round over: clear the bodies away
+		}
 		mode = ChaseMode.byId(p.mode());
 		ticksLeft = p.ticksLeft();
 		alive = p.alive();

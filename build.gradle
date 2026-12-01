@@ -40,6 +40,21 @@ tasks.matching { it.name == "runClientGameTest" }.configureEach {
 	}
 }
 
+// gradlew installPlaytest: builds the mod and puts it into the Prism Launcher playtest instance
+// (replacing the previous build). Another instance: -PplaytestMods=<path to its mods folder>.
+def playtestMods = providers.gradleProperty("playtestMods").orElse(
+		providers.environmentVariable("APPDATA").map { "${it}/PrismLauncher/instances/nextbot-chase/minecraft/mods" })
+tasks.register("installPlaytest", Copy) {
+	group = "nextbot chase"
+	description = "Builds the mod and copies it into the Prism Launcher playtest instance"
+	def modsDir = playtestMods
+	from(tasks.named("remapJar"))
+	into(modsDir)
+	doFirst {
+		new File(modsDir.get()).listFiles()?.findAll { it.name.startsWith("nextbotchase-") }?.each { it.delete() }
+	}
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"

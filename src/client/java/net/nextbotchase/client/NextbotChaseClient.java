@@ -15,10 +15,12 @@ import net.minecraft.resources.Identifier;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.client.bots.ClientBots;
 import net.nextbotchase.client.config.NextbotSettingsScreen;
-import net.nextbotchase.client.hud.Jumpscare;
 import net.nextbotchase.client.hud.NextbotHud;
 import net.nextbotchase.client.hud.ProximityEffect;
 import net.nextbotchase.client.movement.StepSmoothing;
+import net.nextbotchase.client.ragdoll.DeathCam;
+import net.nextbotchase.client.ragdoll.RagdollRenderer;
+import net.nextbotchase.client.ragdoll.Ragdolls;
 import net.nextbotchase.client.render.NextbotRenderer;
 import net.nextbotchase.client.sound.BotSounds;
 import net.nextbotchase.network.BotAssetPayload;
@@ -26,6 +28,7 @@ import net.nextbotchase.network.BotListPayload;
 import net.nextbotchase.network.CaughtPayload;
 import net.nextbotchase.network.SettingsPayload;
 import net.nextbotchase.network.StatePayload;
+import net.nextbotchase.entity.RagdollEntity;
 import net.nextbotchase.registry.ModEntities;
 
 public class NextbotChaseClient implements ClientModInitializer {
@@ -37,15 +40,18 @@ public class NextbotChaseClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		EntityRendererRegistry.register(ModEntities.NEXTBOT, NextbotRenderer::new);
+		EntityRendererRegistry.register(ModEntities.RAGDOLL, RagdollRenderer::new);
 
 		ClientPlayNetworking.registerGlobalReceiver(StatePayload.TYPE, (payload, context) -> ClientState.update(payload));
 		ClientPlayNetworking.registerGlobalReceiver(BotListPayload.TYPE, (payload, context) -> ClientBots.onList(payload));
 		ClientPlayNetworking.registerGlobalReceiver(BotAssetPayload.TYPE, (payload, context) -> ClientBots.onAsset(payload));
 		ClientPlayNetworking.registerGlobalReceiver(SettingsPayload.TYPE, (payload, context) -> ClientState.updateSettings(payload));
 		ClientPlayNetworking.registerGlobalReceiver(CaughtPayload.TYPE, (payload, context) -> {
-			BotSounds.playCaught(payload.botId(), payload.x(), payload.y(), payload.z(), payload.you());
-			if (payload.you()) {
-				Jumpscare.trigger(payload.botId());
+			// Garry's Mod style: the body gets flung away, and the caught player's camera follows it.
+			BotSounds.playCaught(payload.botId(), payload.pos().x, payload.pos().y, payload.pos().z, payload.you());
+			RagdollEntity body = Ragdolls.spawn(payload);
+			if (payload.you() && body != null) {
+				DeathCam.start(body, payload.fling());
 			}
 		});
 		// DISCONNECT can fire on the network thread; textures may only be freed on the render thread.
@@ -53,7 +59,8 @@ public class NextbotChaseClient implements ClientModInitializer {
 			BotSounds.stopAll();
 			ClientState.reset();
 			ClientBots.clear();
-			Jumpscare.reset();
+			Ragdolls.clear();
+			DeathCam.reset();
 			StepSmoothing.reset();
 		}));
 

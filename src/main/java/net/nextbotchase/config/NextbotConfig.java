@@ -28,24 +28,22 @@ public final class NextbotConfig {
 	public int startBots = 1;
 	public int maxBots = 6;
 	public int botIntervalSeconds = 30;
-	/** Flash the nextbot's face when you get caught. */
-	public boolean jumpscare = true;
 	/** Red screen edges and a little camera shake when a nextbot gets close. */
 	public boolean proximityEffects = true;
 
 	/** The settings as one value, as sent between server and clients. Everyone on a server uses the server's. */
 	public record Values(double botSpeed, int roundSeconds, int headStartSeconds, int startBots, int maxBots,
-			int botIntervalSeconds, boolean jumpscare, boolean proximityEffects) {
+			int botIntervalSeconds, boolean proximityEffects) {
 		public Values clamped() {
 			int max = Mth.clamp(maxBots, 1, 30);
 			return new Values(Mth.clamp(botSpeed, 2.0, 20.0), Mth.clamp(roundSeconds, 20, 3600),
 					Mth.clamp(headStartSeconds, 0, 60), Mth.clamp(startBots, 1, max), max,
-					Mth.clamp(botIntervalSeconds, 5, 600), jumpscare, proximityEffects);
+					Mth.clamp(botIntervalSeconds, 5, 600), proximityEffects);
 		}
 	}
 
 	public synchronized Values values() {
-		return new Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds, jumpscare,
+		return new Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
 				proximityEffects);
 	}
 
@@ -57,7 +55,6 @@ public final class NextbotConfig {
 		startBots = c.startBots();
 		maxBots = c.maxBots();
 		botIntervalSeconds = c.botIntervalSeconds();
-		jumpscare = c.jumpscare();
 		proximityEffects = c.proximityEffects();
 	}
 

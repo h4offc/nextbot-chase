@@ -10,6 +10,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.entity.NextbotEntity;
+import net.nextbotchase.entity.RagdollEntity;
 
 public final class ModEntities {
 	private static final ResourceKey<EntityType<?>> NEXTBOT_KEY =
@@ -24,6 +25,20 @@ public final class ModEntities {
 					.clientTrackingRange(16)
 					.updateInterval(1)
 					.build(NEXTBOT_KEY));
+
+	private static final ResourceKey<EntityType<?>> RAGDOLL_KEY =
+			ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "ragdoll"));
+
+	/** A caught player's flung body. Only ever created on clients; never saved or summoned. */
+	public static final EntityType<RagdollEntity> RAGDOLL = Registry.register(
+			BuiltInRegistries.ENTITY_TYPE,
+			RAGDOLL_KEY,
+			EntityType.Builder.<RagdollEntity>of(RagdollEntity::new, MobCategory.MISC)
+					.sized(0.6f, 0.6f)
+					.noSave()
+					.noSummon()
+					.clientTrackingRange(10)
+					.build(RAGDOLL_KEY));
 
 	private ModEntities() {
 	}

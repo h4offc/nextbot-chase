@@ -405,12 +405,22 @@ public final class ChaseGame {
 		}
 	}
 
-	/** Jumpscare for the caught player, the bot's caught sound for everyone nearby. */
+	/**
+	 * Everyone nearby sees the caught player's body get flung away (Garry's Mod style) and hears the bot's caught
+	 * sound; the caught player's camera follows their body.
+	 */
 	private static void sendCaught(ServerLevel level, ServerPlayer caught, NextbotEntity bot) {
+		// Thrown the way the nextbot was going (or away from it), and up.
+		Vec3 dir = bot.getDeltaMovement().multiply(1, 0, 1);
+		if (dir.lengthSqr() < 0.0025) {
+			dir = caught.position().subtract(bot.position()).multiply(1, 0, 1);
+		}
+		dir = dir.lengthSqr() < 1.0E-6 ? new Vec3(0, 0, 1) : dir.normalize();
+		Vec3 fling = dir.scale(0.5).add(0, 0.45, 0);
 		for (ServerPlayer player : level.players()) {
 			if (player.distanceToSqr(caught) < 64 * 64 && ServerPlayNetworking.canSend(player, CaughtPayload.TYPE)) {
-				ServerPlayNetworking.send(player, new CaughtPayload(bot.getBotId(), caught.getX(), caught.getY(),
-						caught.getZ(), player == caught));
+				ServerPlayNetworking.send(player, new CaughtPayload(bot.getBotId(), caught.getUUID(), caught.position(),
+						caught.yBodyRot, fling, player == caught));
 			}
 		}
 	}
