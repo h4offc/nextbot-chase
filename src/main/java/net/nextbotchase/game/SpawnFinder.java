@@ -72,7 +72,12 @@ public final class SpawnFinder {
 		return level.noCollision(box);
 	}
 
-	private static boolean canSee(ServerPlayer player, BlockPos pos) {
+	/** Room for a nextbot (taller than a player) to stand here. */
+	static boolean fitsNextbot(ServerLevel level, BlockPos feet) {
+		return isStandable(level, feet);
+	}
+
+	static boolean canSee(ServerPlayer player, BlockPos pos) {
 		Vec3 target = Vec3.atBottomCenterOf(pos).add(0, 1.2, 0);
 		Vec3 eye = player.getEyePosition();
 		return player.level().clip(new net.minecraft.world.level.ClipContext(eye, target,

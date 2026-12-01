@@ -5,9 +5,13 @@
 	"name": "Nextbot Chase Tests",
 	"environment": "*",
 	"entrypoints": {
+		"client": [
+			"net.nextbotchase.test.CircleBot"
+		],
 		"fabric-client-gametest": [
 			"net.nextbotchase.test.NextbotClientGameTest",
-			"net.nextbotchase.test.ShowcaseGameTest"
+			"net.nextbotchase.test.ShowcaseGameTest",
+			"net.nextbotchase.test.DedicatedServerGameTest"
 		]
 	},
 	"depends": {

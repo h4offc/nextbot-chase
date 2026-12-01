@@ -12,6 +12,7 @@ import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Mth;
 import net.nextbotchase.NextbotChase;
+import net.nextbotchase.game.ChaseMode;
 import net.nextbotchase.game.MovementMode;
 
 /**
@@ -33,21 +34,27 @@ public final class NextbotConfig {
 	public boolean proximityEffects = true;
 	/** How players move: "full" (bunny hopping), "lite" or "off" (plain Minecraft). */
 	public String movement = MovementMode.FULL.id();
+	/** What /nextbot start plays without a mode: "survive" or "escape". */
+	public String mode = ChaseMode.SURVIVE.id();
+	/** Escape: how many keys there are to find. */
+	public int escapeKeys = 6;
 
 	/** The settings as one value, as sent between server and clients. Everyone on a server uses the server's. */
 	public record Values(double botSpeed, int roundSeconds, int headStartSeconds, int startBots, int maxBots,
-			int botIntervalSeconds, boolean proximityEffects, MovementMode movement) {
+			int botIntervalSeconds, boolean proximityEffects, MovementMode movement, ChaseMode mode, int escapeKeys) {
 		public Values clamped() {
 			int max = Mth.clamp(maxBots, 1, 30);
 			return new Values(Mth.clamp(botSpeed, 2.0, 20.0), Mth.clamp(roundSeconds, 20, 3600),
 					Mth.clamp(headStartSeconds, 0, 60), Mth.clamp(startBots, 1, max), max,
-					Mth.clamp(botIntervalSeconds, 5, 600), proximityEffects, movement == null ? MovementMode.FULL : movement);
+					Mth.clamp(botIntervalSeconds, 5, 600), proximityEffects, movement == null ? MovementMode.FULL : movement,
+					mode == null || !mode.isImplemented() ? ChaseMode.SURVIVE : mode, Mth.clamp(escapeKeys, 1, 20));
 		}
 	}
 
 	public synchronized Values values() {
+		ChaseMode m = ChaseMode.byId(mode);
 		return new Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
-				proximityEffects, MovementMode.byId(movement));
+				proximityEffects, MovementMode.byId(movement), m == null ? ChaseMode.SURVIVE : m, escapeKeys);
 	}
 
 	public synchronized void apply(Values v) {
@@ -60,6 +67,8 @@ public final class NextbotConfig {
 		botIntervalSeconds = c.botIntervalSeconds();
 		proximityEffects = c.proximityEffects();
 		movement = c.movement().id();
+		mode = c.mode().id();
+		escapeKeys = c.escapeKeys();
 	}
 
 	/** Re-reads settings.json (after someone edited the file by hand). */
@@ -120,5 +129,8 @@ public final class NextbotConfig {
 		startBots = Mth.clamp(startBots, 1, maxBots);
 		botIntervalSeconds = Mth.clamp(botIntervalSeconds, 5, 600);
 		movement = MovementMode.byId(movement == null ? "" : movement).id();
+		ChaseMode m = ChaseMode.byId(mode == null ? "" : mode);
+		mode = (m == null || !m.isImplemented() ? ChaseMode.SURVIVE : m).id();
+		escapeKeys = Mth.clamp(escapeKeys, 1, 20);
 	}
 }

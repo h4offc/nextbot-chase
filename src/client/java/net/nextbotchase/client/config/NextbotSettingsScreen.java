@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.nextbotchase.bots.BotRegistry;
 import net.nextbotchase.client.ClientState;
 import net.nextbotchase.config.NextbotConfig;
+import net.nextbotchase.game.ChaseMode;
 import net.nextbotchase.game.MovementMode;
 import net.nextbotchase.game.SettingsSync;
 import net.nextbotchase.network.SettingsPayload;
@@ -46,6 +47,8 @@ public class NextbotSettingsScreen extends Screen {
 	private int botIntervalSeconds;
 	private boolean proximityEffects;
 	private MovementMode movement;
+	private ChaseMode mode;
+	private int escapeKeys;
 	private boolean changed;
 
 	public NextbotSettingsScreen(@Nullable Screen parent) {
@@ -63,11 +66,13 @@ public class NextbotSettingsScreen extends Screen {
 		this.botIntervalSeconds = v.botIntervalSeconds();
 		this.proximityEffects = v.proximityEffects();
 		this.movement = v.movement();
+		this.mode = v.mode();
+		this.escapeKeys = v.escapeKeys();
 	}
 
 	private NextbotConfig.Values values() {
 		return new NextbotConfig.Values(botSpeed, roundSeconds, headStartSeconds, startBots, maxBots, botIntervalSeconds,
-				proximityEffects, movement).clamped();
+				proximityEffects, movement, mode, escapeKeys).clamped();
 	}
 
 	@Override
@@ -102,6 +107,15 @@ public class NextbotSettingsScreen extends Screen {
 		settingWidgets.add(CycleButton.onOffBuilder(proximityEffects)
 				.create(right, y, w, 20, Component.translatable("nextbotchase.settings.proximity"),
 						(button, value) -> set(() -> proximityEffects = value)));
+		y += 24;
+		ChaseMode[] playable = java.util.Arrays.stream(ChaseMode.values()).filter(ChaseMode::isImplemented).toArray(ChaseMode[]::new);
+		settingWidgets.add(CycleButton.<ChaseMode>builder(m -> Component.translatable(m.translationKey()), mode)
+				.withValues(playable)
+				.withTooltip(m -> Tooltip.create(Component.translatable(m.translationKey() + ".info")))
+				.create(left, y, w, 20, Component.translatable("nextbotchase.settings.mode"),
+						(button, value) -> set(() -> mode = value)));
+		settingWidgets.add(new RangeSlider(right, y, w, 20, 1, 20, 1, escapeKeys,
+				v -> Component.translatable("nextbotchase.settings.escape_keys", (int) v), v -> set(() -> escapeKeys = (int) v)));
 		y += 24;
 		for (AbstractWidget widget : settingWidgets) {
 			widget.active = this.editable;

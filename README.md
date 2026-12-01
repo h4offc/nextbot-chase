@@ -80,8 +80,8 @@ far away you are, jump obstacles up to about 2 blocks, and take a detour when th
 | Mode | Status |
 |---|---|
 | **Survive**: stay alive until the timer runs out; more nextbots join over time. A nextbot catches anyone it touches. Leaving during a round counts as caught; players who join mid-round watch until the next one. | ✅ playable |
+| **Escape**: glowing keys are hidden around you (spread out, and only where you can walk to them and back); find them all as a team while being hunted. The HUD points to the nearest key. Then an exit opens far away (a green doorway under a pillar of light, the HUD points the way) and one more nextbot comes. Reach it to escape: whoever gets out wins. | ✅ playable |
 | Infection: caught players become nextbots | planned |
-| Escape: collect items or reach the exit | planned |
 | Darkness: little light, track nextbots by sound | planned |
 | Hide and Seek: one player is the nextbot | planned |
 
@@ -89,7 +89,7 @@ far away you are, jump obstacles up to about 2 blocks, and take a detour when th
 
 Press **N** in a Nextbot world (or use the settings button in Mod Menu) to:
 
-- pick the movement mode, change nextbot speed, round length, head start, how many nextbots come and how
+- pick the mode `/nextbot start` plays and how many keys Escape has, the movement mode, change nextbot speed, round length, head start, how many nextbots come and how
   often, and turn the proximity
   effects (red screen edges and camera shake when a nextbot is close) on or off;
 - **manage nextbots:** add your own from a **.png or animated .gif** (use the *Add nextbot...* button, or drag
@@ -128,9 +128,14 @@ gradlew build
 The mod jar ends up in `build/libs/nextbotchase-<version>.jar`.
 
 - `gradlew runClient` starts Minecraft with the mod for testing.
-- `gradlew runClientGameTest` runs the automated in-game test. It checks the Create World button, the menus,
-  GIF nextbots, no mobs, movement speeds, nextbot speed, chasing into water, ragdolls and the death cam, and saves
-  screenshots to `build/run/clientGameTest/screenshots/`.
+- `gradlew runClientGameTest` runs the automated in-game tests. They check the Create World button, the menus,
+  GIF nextbots, no mobs, movement speeds, nextbot speed, chasing into water, ragdolls and the death cam, the
+  Megastructure, an Escape round, and a real dedicated server (joining, permissions, bunny hopping without
+  rubber-banding, a round, `/nextbot map`, Escape). Screenshots go to `build/run/clientGameTest/screenshots/`.
+- `gradlew runCircleBot` starts a second player called "Claude" that joins `localhost:25565` (servers with
+  `online-mode=false`) and bunny hops in circles: handy for watching how nextbots chase someone.
+- `gradlew installServer` copies the mod and Fabric API into a ready-to-run test server folder
+  (`../NextbotChase-server` by default, or `-PserverMods=<server>/mods`).
 
 ## License
 

@@ -28,6 +28,8 @@ import net.nextbotchase.entity.NextbotEntity;
  */
 public final class BotSounds {
 	private static final int ATTENUATION = 48;
+	/** How far away a chase sound can be heard at all. */
+	private static final double CHASE_RANGE = 72.0;
 	/** Running chase loops by entity id. */
 	private static final Map<Integer, ChaseLoop> LOOPS = new HashMap<>();
 	private static long ticks;
@@ -125,6 +127,15 @@ public final class BotSounds {
 		}
 	}
 
+	/**
+	 * How loud a chase sound is at this distance. Falls off steeply (cubed), because ears judge loudness in steps,
+	 * not linearly: barely there far away, clearly growing as it closes in, full volume when it's on top of you.
+	 */
+	public static float chaseVolume(double distance) {
+		double t = 1.0 - Math.min(distance, CHASE_RANGE) / CHASE_RANGE;
+		return (float) (t * t * t);
+	}
+
 	/** Looping chase sound attached to a nextbot; stops when the nextbot is gone. */
 	private static final class ChaseLoop extends AbstractTickableSoundInstance {
 		private final NextbotEntity bot;
@@ -137,7 +148,10 @@ public final class BotSounds {
 			this.location = location;
 			this.looping = true;
 			this.delay = 0;
-			this.volume = 1.0f;
+			// We set the volume from the distance ourselves (see chaseVolume); the sound still comes from the
+			// nextbot's direction.
+			this.attenuation = Attenuation.NONE;
+			this.volume = 0.0f;
 			this.x = bot.getX();
 			this.y = bot.getY();
 			this.z = bot.getZ();
@@ -158,6 +172,8 @@ public final class BotSounds {
 			this.x = this.bot.getX();
 			this.y = this.bot.getY() + this.bot.getBbHeight() * 0.5;
 			this.z = this.bot.getZ();
+			Entity listener = Minecraft.getInstance().getCameraEntity();
+			this.volume = listener == null ? 0.0f : chaseVolume(listener.getEyePosition().distanceTo(new net.minecraft.world.phys.Vec3(this.x, this.y, this.z)));
 		}
 
 		@Override

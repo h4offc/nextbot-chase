@@ -6,6 +6,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.config.NextbotConfig;
+import net.nextbotchase.game.ChaseMode;
 import net.nextbotchase.game.MovementMode;
 
 /**
@@ -27,12 +28,19 @@ public record SettingsPayload(NextbotConfig.Values values, boolean canEdit) impl
 				buf.writeVarInt(v.botIntervalSeconds());
 				buf.writeBoolean(v.proximityEffects());
 				buf.writeVarInt(v.movement().ordinal());
+				buf.writeVarInt(v.mode().ordinal());
+				buf.writeVarInt(v.escapeKeys());
 				buf.writeBoolean(p.canEdit);
 			},
 			buf -> new SettingsPayload(new NextbotConfig.Values(buf.readDouble(), buf.readVarInt(), buf.readVarInt(),
 					buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
-						MovementMode.byOrdinal(buf.readVarInt())).clamped(),
+						MovementMode.byOrdinal(buf.readVarInt()), mode(buf.readVarInt()), buf.readVarInt()).clamped(),
 					buf.readBoolean()));
+
+	private static ChaseMode mode(int ordinal) {
+		ChaseMode[] all = ChaseMode.values();
+		return ordinal >= 0 && ordinal < all.length ? all[ordinal] : ChaseMode.SURVIVE;
+	}
 
 	@Override
 	public Type<? extends CustomPacketPayload> type() {

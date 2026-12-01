@@ -4,6 +4,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.List;
 
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -79,6 +80,7 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 				.adjustSettings(ui -> ((NextbotWorldCreation) ui).nextbotchase$setNextbot(true))
 				.create()) {
 			megastructure(context, mega);
+			escapeRound(context, mega);
 		}
 
 		// A normal world must not be a Nextbot world, and /nextbot must not exist there.
@@ -206,6 +208,7 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		ragdollPhysics(context);
 		walledPit(context, singleplayer);
 		waterRound(context, singleplayer);
+		escapeReachable(context, singleplayer);
 	}
 
 	/** Source-style movement: bhop keeps speed, air strafing adds speed. */
@@ -249,11 +252,11 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 	/** The world owner changes a setting in the menu: the server saves it and sends it back to everyone. */
 	private void settingsSync(ClientGameTestContext context) {
 		check(ClientState.canEditSettings, "the world owner should be allowed to change settings");
-		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true, MovementMode.FULL);
+		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true, MovementMode.FULL, net.nextbotchase.game.ChaseMode.SURVIVE, 6);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 7.5, 40);
 		check(NextbotConfig.get().botSpeed == 7.5, "the server should have saved the new speed");
-		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true, MovementMode.FULL);
+		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true, MovementMode.FULL, net.nextbotchase.game.ChaseMode.SURVIVE, 6);
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(restore, true)));
 		context.waitFor(mc -> ClientState.settings.botSpeed() == 6.8, 40);
 	}
@@ -337,6 +340,12 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 			return bot.getBotId().equals(this.gifBotId) && loop != null && mc.getSoundManager().isActive(loop);
 		});
 		check(playing, "the GIF nextbot's own chase sound should be playing");
+		float volume = context.computeOnClient(mc -> BotSounds.loopFor(nearestBot(mc)).getVolume());
+		NextbotChase.LOGGER.info("[test] chase volume at spawn distance: {}; at 4/16/32/64 blocks: {} {} {} {}", volume,
+				BotSounds.chaseVolume(4), BotSounds.chaseVolume(16), BotSounds.chaseVolume(32), BotSounds.chaseVolume(64));
+		check(volume > 0.05f && volume < 1.0f, "the chase sound's volume should depend on the distance, was " + volume);
+		check(BotSounds.chaseVolume(4) > BotSounds.chaseVolume(16) && BotSounds.chaseVolume(16) > 2 * BotSounds.chaseVolume(32)
+				&& BotSounds.chaseVolume(32) > 4 * BotSounds.chaseVolume(64), "the chase sound should get clearly louder up close");
 		context.waitFor(mc -> BotAudio.decodedCount > decodedBefore, 60);
 		check(BotAudio.lastOriginalChannels == 2, "the test sound is stereo, decoder saw " + BotAudio.lastOriginalChannels);
 		singleplayer.getServer().runCommand("kill @e[type=nextbotchase:nextbot]");
@@ -364,7 +373,7 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 	private void setMovement(ClientGameTestContext context, MovementMode mode) {
 		NextbotConfig.Values v = NextbotConfig.get().values();
 		NextbotConfig.Values changed = new NextbotConfig.Values(v.botSpeed(), v.roundSeconds(), v.headStartSeconds(),
-				v.startBots(), v.maxBots(), v.botIntervalSeconds(), v.proximityEffects(), mode);
+				v.startBots(), v.maxBots(), v.botIntervalSeconds(), v.proximityEffects(), mode, v.mode(), v.escapeKeys());
 		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
 		context.waitFor(mc -> ClientState.settings.movement() == mode, 40);
 		context.waitTicks(5);
@@ -477,6 +486,173 @@ public class NextbotClientGameTest implements FabricClientGameTest {
 		NextbotChase.LOGGER.info("[test] megastructure: after the round at {} {} {}", fmt(after[0]), fmt(after[1]), fmt(after[2]));
 		check(Math.abs(after[0] - 12.5) < 0.6 && Math.abs(after[2] - 12.5) < 0.6 && Math.abs(after[1] - MegastructureGenerator.FLOOR) < 0.6,
 				"after the round everyone should be back on the shared spawn");
+
+	}
+
+	/** Puts the player on open floor a few blocks from a spot, looking at it. */
+	private static void lookAt(net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server,
+			double x, double y, double z, double distance, double eyeTarget) {
+		double[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+		double[] side = server.computeOnServer(srv -> {
+			var level = srv.getPlayerList().getPlayers().get(0).level();
+			for (double[] d : sides) {
+				boolean clear = true;
+				for (int step = 1; step <= distance && clear; step++) {
+					var pos = net.minecraft.core.BlockPos.containing(x + d[0] * step, y, z + d[1] * step);
+					clear = level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir()
+							&& !level.getBlockState(pos.below()).isAir();
+				}
+				if (clear) {
+					return d;
+				}
+			}
+			return sides[0];
+		});
+		server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f facing %.2f %.2f %.2f",
+				x + side[0] * distance, y, z + side[1] * distance, x, y + eyeTarget, z));
+	}
+
+	/**
+	 * Escape never puts a key or the exit where you can't get: in a sealed room high in the sky, with a floating
+	 * platform too high to jump onto, every key and the exit end up on the room's floor. Also checks the HUD's
+	 * pointer to the nearest key.
+	 */
+	private void escapeReachable(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		var server = singleplayer.getServer();
+		server.runCommand("kill @e[type=nextbotchase:nextbot]");
+		int[] c = server.computeOnServer(srv -> {
+			var p = srv.getPlayerList().getPlayers().get(0);
+			return new int[] {p.getBlockX() + 400, 100, p.getBlockZ()};
+		});
+		int x0 = c[0] - 35, x1 = c[0] + 35, z0 = c[2] - 35, z1 = c[2] + 35, floor = c[1], roof = c[1] + 10;
+		server.runCommand("forceload add " + x0 + " " + z0 + " " + x1 + " " + z1);
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x0, floor, z0, x1, floor, z1));
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x0, roof, z0, x1, roof, z1));
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x0, floor, z0, x1, roof, z0));
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x0, floor, z1, x1, roof, z1));
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x0, floor, z0, x0, roof, z1));
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", x1, floor, z0, x1, roof, z1));
+		// The floating platform: its top is 4 blocks above the floor.
+		int px = c[0] + 22;
+		server.runCommand(String.format("fill %d %d %d %d %d %d minecraft:stone", px - 6, floor + 4, c[2] - 6, px + 6, floor + 4, c[2] + 6));
+		server.runCommand(String.format("tp @a %d.5 %d %d.5", c[0], floor + 1, c[2]));
+		singleplayer.getClientWorld().waitForChunksRender();
+		context.waitTicks(20);
+
+		NextbotConfig config = NextbotConfig.get();
+		double speed = config.botSpeed;
+		config.botSpeed = 2.0;
+		config.escapeKeys = 8;
+		config.headStartSeconds = 1;
+		server.runCommand("nextbot start escape 120 1");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.RUNNING && ClientState.keysTotal > 0, 20 * 10);
+		context.waitFor(mc -> ClientState.nearestKey != null, 40);
+		List<double[]> keys = server.computeOnServer(srv -> escapeMarkers(srv, "item_display"));
+		StringBuilder where = new StringBuilder();
+		double spread = Double.MAX_VALUE;
+		for (int i = 0; i < keys.size(); i++) {
+			double[] k = keys.get(i);
+			where.append(String.format(" (%.0f %.0f %.0f)", k[0] - c[0], k[1] - 0.7 - (floor + 1), k[2] - c[2]));
+			for (int j = 0; j < i; j++) {
+				spread = Math.min(spread, Math.hypot(k[0] - keys.get(j)[0], k[2] - keys.get(j)[2]));
+			}
+		}
+		NextbotChase.LOGGER.info("[test] escape reachability: {} keys at (x, height above floor, z):{}; closest pair {} apart",
+				keys.size(), where, fmt(spread));
+		check(keys.size() == 8, "8 keys should fit in the room, got " + keys.size());
+		for (double[] k : keys) {
+			check(Math.abs(k[1] - 0.7 - (floor + 1)) < 0.01 && k[0] > x0 && k[0] < x1 && k[2] > z0 && k[2] < z1,
+					"every key should be on the room's floor (not on the platform or outside): " + where);
+		}
+		check(spread >= 12, "the keys should be spread out, closest two were " + fmt(spread) + " apart");
+		// The HUD points at the nearest key.
+		double[] nearest = context.computeOnClient(mc -> new double[] {ClientState.nearestKey.x, ClientState.nearestKey.z,
+				mc.player.getX(), mc.player.getZ()});
+		double best = Double.MAX_VALUE;
+		for (double[] k : keys) {
+			best = Math.min(best, Math.hypot(k[0] - nearest[2], k[2] - nearest[3]));
+		}
+		check(Math.abs(Math.hypot(nearest[0] - nearest[2], nearest[1] - nearest[3]) - best) < 0.5, "the HUD should point at the nearest key");
+		context.takeScreenshot("nb-escape-room");
+
+		// Pick them all up; the exit must be on the floor too.
+		for (double[] k : keys) {
+			server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f", k[0], k[1] - 0.7, k[2]));
+			context.waitTicks(3);
+		}
+		context.waitFor(mc -> ClientState.exit != null, 60);
+		var exit = context.computeOnClient(mc -> ClientState.exit);
+		NextbotChase.LOGGER.info("[test] escape reachability: exit at {} {} {}", fmt(exit.x - c[0]), fmt(exit.y - (floor + 1)), fmt(exit.z - c[2]));
+		check(Math.abs(exit.y - (floor + 1)) < 0.01 && exit.x > x0 && exit.x < x1 && exit.z > z0 && exit.z < z1,
+				"the exit should be on the room's floor");
+		server.runCommand("nextbot stop");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 100);
+		config.botSpeed = speed;
+		server.runCommand("forceload remove " + x0 + " " + z0 + " " + x1 + " " + z1);
+	}
+
+	/** Where the Escape keys (or the exit) are right now, read from their display entities. */
+	static List<double[]> escapeMarkers(net.minecraft.server.MinecraftServer srv, String type) {
+		List<double[]> found = new ArrayList<>();
+		for (var level : srv.getAllLevels()) {
+			for (var e : level.getAllEntities()) {
+				if (e.getTags().contains("nextbotchase_escape") && e.getType().toString().contains(type)) {
+					found.add(new double[] {e.getX(), e.getY(), e.getZ()});
+				}
+			}
+		}
+		return found;
+	}
+
+	/**
+	 * Escape in the Megastructure: keys appear, picking them all up opens an exit (with an extra nextbot), walking into
+	 * the exit escapes and wins, and everything is cleaned up afterwards. Finally back to the Overworld.
+	 */
+	private void escapeRound(ClientGameTestContext context, TestSingleplayerContext world) {
+		var server = world.getServer();
+		NextbotConfig config = NextbotConfig.get();
+		double speed = config.botSpeed;
+		config.botSpeed = 2.0; // slow nextbots: this is about the keys, not the chase
+		config.escapeKeys = 3;
+		config.headStartSeconds = 1;
+		server.runCommand("nextbot start escape 120 1");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.RUNNING && ClientState.keysTotal > 0, 20 * 10);
+		int total = context.computeOnClient(mc -> ClientState.keysTotal);
+		List<double[]> keys = server.computeOnServer(srv -> escapeMarkers(srv, "item_display"));
+		NextbotChase.LOGGER.info("[test] escape: {} keys placed", keys.size());
+		check(total == 3 && keys.size() == 3, "3 keys should be placed, HUD says " + total + ", found " + keys.size());
+		int bots = context.computeOnClient(mc -> ClientState.bots);
+
+		// A look at a key, then pick them up one by one.
+		lookAt(server, keys.get(0)[0], keys.get(0)[1] - 0.7, keys.get(0)[2], 4, 0.7);
+		context.waitTicks(30);
+		context.takeScreenshot("nb-escape-key");
+		for (int i = 0; i < keys.size(); i++) {
+			double[] k = keys.get(i);
+			server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f", k[0], k[1] - 0.7, k[2]));
+			int want = i + 1;
+			context.waitFor(mc -> ClientState.keysFound >= want || ClientState.exit != null, 60);
+		}
+		context.waitFor(mc -> ClientState.exit != null, 40);
+		check(server.computeOnServer(srv -> escapeMarkers(srv, "item_display")).isEmpty(), "picked-up keys should be gone");
+		context.waitFor(mc -> ClientState.bots > bots, 40);
+		var exit = context.computeOnClient(mc -> ClientState.exit);
+		NextbotChase.LOGGER.info("[test] escape: all keys found, the exit opened at {} {} {} (nextbots {} -> {})",
+				fmt(exit.x), fmt(exit.y), fmt(exit.z), bots, context.computeOnClient(mc -> ClientState.bots));
+
+		// A look at the exit from a few blocks away, then walk into it.
+		lookAt(server, exit.x, exit.y, exit.z, 7, 2.0);
+		context.waitTicks(40);
+		context.takeScreenshot("nb-escape-exit");
+		server.runCommand(String.format(java.util.Locale.ROOT, "tp @a %.2f %.2f %.2f", exit.x, exit.y, exit.z));
+		context.waitFor(mc -> ClientState.phase == RoundPhase.ENDING, 60);
+		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.SPECTATOR), "an escaped player watches");
+		NextbotChase.LOGGER.info("[test] escape: escaped through the exit, round over");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 15);
+		context.waitTicks(5);
+		check(server.computeOnServer(srv -> escapeMarkers(srv, "display")).isEmpty(), "the exit should be cleaned up");
+		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.ADVENTURE), "back to Adventure after the round");
+		config.botSpeed = speed;
 
 		// And back.
 		server.runCommand("nextbot map overworld");

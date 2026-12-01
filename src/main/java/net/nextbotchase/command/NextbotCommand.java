@@ -64,7 +64,7 @@ public final class NextbotCommand {
 		dispatcher.register(Commands.literal("nextbot")
 				.requires(NextbotCommand::canUse)
 				.then(Commands.literal("start")
-						.executes(ctx -> start(ctx, ChaseMode.SURVIVE, -1, -1))
+						.executes(ctx -> start(ctx, NextbotConfig.get().values().clamped().mode(), -1, -1))
 						.then(Commands.argument("mode", StringArgumentType.word())
 								.suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
 										Arrays.stream(ChaseMode.values()).map(ChaseMode::id), builder))
@@ -123,7 +123,7 @@ public final class NextbotCommand {
 		ChaseGame.Settings c = ChaseGame.Settings.fromConfig();
 		int max = maxBots > 0 ? maxBots : c.maxBots();
 		ChaseGame.Settings settings = new ChaseGame.Settings(seconds > 0 ? seconds : c.durationSeconds(),
-				c.headStartSeconds(), Math.min(c.startBots(), max), max, c.botIntervalSeconds());
+				c.headStartSeconds(), Math.min(c.startBots(), max), max, c.botIntervalSeconds(), c.escapeKeys());
 		Component error = ChaseGame.get().start(ctx.getSource().getServer(), mode, settings);
 		if (error != null) {
 			ctx.getSource().sendFailure(error);

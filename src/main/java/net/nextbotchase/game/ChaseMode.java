@@ -8,7 +8,7 @@ import java.util.Locale;
 public enum ChaseMode {
 	SURVIVE(true),
 	INFECTION(false),
-	ESCAPE(false),
+	ESCAPE(true),
 	DARKNESS(false),
 	HIDE_AND_SEEK(false);
 

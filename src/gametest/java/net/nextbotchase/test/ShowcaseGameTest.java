@@ -272,7 +272,7 @@ public class ShowcaseGameTest implements FabricClientGameTest {
 		world.getServer().runCommand("gamemode adventure @a");
 		context.waitTicks(10);
 		context.waitTicks(40);
-		NextbotConfig.get().apply(new NextbotConfig.Values(7.5, 180, 0, 1, 1, 600, true, net.nextbotchase.game.MovementMode.FULL));
+		NextbotConfig.get().apply(new NextbotConfig.Values(7.5, 180, 0, 1, 1, 600, true, net.nextbotchase.game.MovementMode.FULL, net.nextbotchase.game.ChaseMode.SURVIVE, 6));
 		context.runOnClient(mc -> {
 			mc.player.setYRot(0);
 			mc.player.setXRot(0);

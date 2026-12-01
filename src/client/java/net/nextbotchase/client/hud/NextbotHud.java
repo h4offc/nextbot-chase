@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.phys.Vec3;
 import net.nextbotchase.NextbotChase;
 import net.nextbotchase.client.ClientState;
 import net.nextbotchase.client.NextbotChaseClient;
@@ -79,9 +80,16 @@ public final class NextbotHud {
 						.withStyle(timeColor, ChatFormatting.BOLD), centerX, y + 12, 0xFFFFFFFF);
 				graphics.drawCenteredString(font, Component.translatable("nextbotchase.hud.alive",
 						ClientState.alive, ClientState.total, ClientState.bots).withStyle(ChatFormatting.GRAY), centerX, y + 24, 0xFFFFFFFF);
-				if (ClientState.caught) {
+				int line = y + 36;
+				if (ClientState.keysTotal > 0) {
+					line = drawEscape(graphics, font, mc, centerX, line);
+				}
+				if (ClientState.escaped) {
+					graphics.drawCenteredString(font, Component.translatable("nextbotchase.hud.escaped")
+							.withStyle(ChatFormatting.GREEN), centerX, line, 0xFFFFFFFF);
+				} else if (ClientState.caught) {
 					graphics.drawCenteredString(font, Component.translatable("nextbotchase.hud.spectating")
-							.withStyle(ChatFormatting.RED), centerX, y + 36, 0xFFFFFFFF);
+							.withStyle(ChatFormatting.RED), centerX, line, 0xFFFFFFFF);
 				}
 			}
 			case ENDING -> graphics.drawCenteredString(font, Component.translatable("nextbotchase.hud.round_over")
@@ -100,6 +108,48 @@ public final class NextbotHud {
 		MutableComponent line = Component.literal(String.format("%.1f", speed)).withStyle(color)
 				.append(Component.literal(" b/s").withStyle(ChatFormatting.DARK_GRAY));
 		graphics.drawCenteredString(mc.font, line, graphics.guiWidth() / 2, graphics.guiHeight() - 34, 0xFFFFFFFF);
+	}
+
+	private static final String[] ARROWS = {"\u2191", "\u2197", "\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196"};
+
+	/** Escape: keys found and which way the nearest one is; then which way and how far the exit is. */
+	private static int drawEscape(GuiGraphics graphics, Font font, Minecraft mc, int centerX, int y) {
+		boolean running = mc.player != null && !ClientState.escaped && !ClientState.caught;
+		if (ClientState.exit == null) {
+			MutableComponent line = Component.translatable("nextbotchase.hud.keys", ClientState.keysFound, ClientState.keysTotal)
+					.withStyle(ChatFormatting.GOLD);
+			if (running && ClientState.nearestKey != null) {
+				line.append(Component.literal("   ")).append(pointer(mc, ClientState.nearestKey, ChatFormatting.YELLOW));
+			}
+			graphics.drawCenteredString(font, line, centerX, y, 0xFFFFFFFF);
+			return y + 12;
+		}
+		if (!running) {
+			return y;
+		}
+		graphics.drawCenteredString(font, Component.translatable("nextbotchase.hud.exit_label").withStyle(ChatFormatting.GREEN,
+				ChatFormatting.BOLD).append(Component.literal(" ")).append(pointer(mc, ClientState.exit, ChatFormatting.GREEN)),
+				centerX, y, 0xFFFFFFFF);
+		return y + 12;
+	}
+
+	/** An arrow towards the target (relative to where we look), how far it is, and whether it's above or below us. */
+	private static MutableComponent pointer(Minecraft mc, Vec3 target, ChatFormatting color) {
+		double dx = target.x - mc.player.getX();
+		double dz = target.z - mc.player.getZ();
+		double dy = target.y - mc.player.getY();
+		int distance = (int) Math.round(Math.sqrt(dx * dx + dz * dz));
+		double toTarget = Math.toDegrees(Math.atan2(-dx, dz));
+		double relative = ((toTarget - mc.player.getYRot()) % 360 + 360) % 360;
+		String arrow = ARROWS[(int) Math.round(relative / 45.0) % 8];
+		MutableComponent text = Component.literal(arrow + " ").withStyle(color, ChatFormatting.BOLD)
+				.append(Component.translatable("nextbotchase.hud.distance", distance).withStyle(color));
+		if (dy > 2.5) {
+			text.append(Component.translatable("nextbotchase.hud.above", (int) Math.round(dy)).withStyle(ChatFormatting.AQUA));
+		} else if (dy < -2.5) {
+			text.append(Component.translatable("nextbotchase.hud.below", (int) Math.round(-dy)).withStyle(ChatFormatting.AQUA));
+		}
+		return text;
 	}
 
 	private static void drawHeader(GuiGraphics graphics, Font font, int centerX, int y) {

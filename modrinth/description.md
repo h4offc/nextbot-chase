@@ -14,6 +14,8 @@ whatever is grinning behind you.
   None of the mod's gameplay ever touches your other worlds.
 - **Survive rounds.** Get a head start, then outlast the nextbots until the timer runs out. More of them join over
   time. Get caught and you watch the rest of the round.
+- **Escape rounds.** Find the glowing keys hidden around you while you're hunted (the HUD points to the nearest
+  one). Once your team has them all, an exit opens far away: reach it to escape before the nextbots get you.
 - **Three movement modes.** Garry's Mod bunny hopping and air strafing, an easy bhop, or plain Minecraft.
   A speedometer shows how fast you're going.
 - **The Megastructure.** An endless, procedurally generated concrete complex: giant halls, pits with catwalks,
@@ -23,7 +25,8 @@ whatever is grinning behind you.
 - **Multiplayer ready.** Pictures and sounds are sent to players automatically when they join. Everyone on a server
   plays with the same settings, and operators can change them in game.
 - **Garry's Mod-style deaths.** Get caught and your body is flung away as a ragdoll; the camera stays on it.
-- **Atmosphere.** The screen edges turn red and shake as a nextbot gets close (can be switched off).
+- **Atmosphere.** A nextbot's chase sound swells as it closes in, and the screen edges turn red and shake when
+  it's near (can be switched off).
 - **Nothing but running.** No health, hunger, fall damage, mobs, portals, pop-ups or day/night cycle in Nextbot
   worlds. Time stays at noon.
 
@@ -39,13 +42,13 @@ this to `server.properties`:
 nextbot-mode=true
 ```
 
-Then an operator runs `/nextbot start`.
+Then an operator runs `/nextbot start` (or `/nextbot start escape`).
 
 Press **N** in a Nextbot world to open the settings and manage nextbots (or use the settings button in Mod Menu).
 
 | Command | What it does |
 |---|---|
-| `/nextbot start [mode] [seconds] [maxBots]` | Start a round |
+| `/nextbot start [mode] [seconds] [maxBots]` | Start a round (`survive` or `escape`; defaults from the settings) |
 | `/nextbot stop` | Stop the current round |
 | `/nextbot reload` | Reload settings and nextbots from the config folder |
 | `/nextbot spawn [nextbot]` | Spawn one nextbot near you to try it out |
@@ -61,7 +64,7 @@ distance. On a server, put nextbots in the server's `config/nextbotchase/nextbot
 
 ## Coming later
 
-- More modes: **Infection**, **Escape**, **Darkness** and **Hide and Seek**
+- More modes: **Infection**, **Darkness** and **Hide and Seek**
 - Procedurally generated chase maps
 - Newer Minecraft versions
 

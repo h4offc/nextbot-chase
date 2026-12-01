@@ -29,7 +29,23 @@ fabricApi {
 		modId = "nextbotchase-test"
 		enableGameTests = false
 		enableClientGameTests = true
-		eula = false
+		eula = true // Minecraft EULA accepted by the project owner, for the dedicated server test
+	}
+}
+
+loom {
+	// gradlew runCircleBot: a second player called "Claude" joins localhost:25565 (online-mode=false servers only)
+	// and bunny hops in circles, to watch nextbots chase someone. Lives in the test code, never in the mod jar.
+	runs {
+		circleBot {
+			client()
+			name = "Circle bot"
+			source sourceSets.gametest
+			runDir = "build/run/circlebot"
+			vmArg "-Dnextbotchase.circlebot=true"
+			programArgs "--username", "Claude", "--quickPlayMultiplayer", "localhost:25565"
+			ideConfigGenerated = false
+		}
 	}
 }
 
@@ -51,6 +67,20 @@ tasks.register("installPlaytest", Copy) {
 	group = "nextbot chase"
 	description = "Builds the mod and copies it into the Prism Launcher playtest instance"
 	def modsDir = playtestMods
+	from(tasks.named("remapJar"))
+	into(modsDir)
+	doFirst {
+		new File(modsDir.get()).listFiles()?.findAll { it.name.startsWith("nextbotchase-") }?.each { it.delete() }
+	}
+}
+
+// gradlew installServer: builds the mod and puts it into the test server folder next to the project
+// (../NextbotChase-server). Another server: -PserverMods=<path to its mods folder>.
+def serverMods = providers.gradleProperty("serverMods").orElse(layout.projectDirectory.dir("../NextbotChase-server/mods").asFile.path)
+tasks.register("installServer", Copy) {
+	group = "nextbot chase"
+	description = "Builds the mod and copies it into the test server folder"
+	def modsDir = serverMods
 	from(tasks.named("remapJar"))
 	into(modsDir)
 	doFirst {
