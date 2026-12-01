@@ -6,10 +6,6 @@ Everything to fill in on Modrinth, in the order the project pages ask for it.
 
 `icon.png` (512×512): "nextbot" over "CHASE" in pixel art. The mod's own icon (shown in Mod Menu) is the same
 picture at 128×128 in `src/main/resources/assets/nextbotchase/icon.png`.
-Alternatives in `icon-alternatives/`: `icon_nb.png` (the "NB" ligature from your sketch, with "ext" and "ot") and
-`icon_impact.png` (the same in the Impact typeface).
-`make_icon.py` draws all of them: `python make_icon.py <output folder> impact words` for the main icon,
-`python make_icon.py <output folder>` for the NB one.
 
 ## Summary (max 256 characters)
 
@@ -29,14 +25,10 @@ Upload the files from `gallery/` with these titles and descriptions. Mark `01-ru
 
 | File | Title | Description |
 |---|---|---|
-| `01-run.png` | Run! | A round starts in a backrooms-style hall, and Toothy is already right behind you. |
+| `01-run.png` | Run! | A round starts in a backrooms-style hall, and nextbot is already right behind you. |
 | `02-look-back.png` | Don't look back | The screen edges turn red and shake as a nextbot closes in. |
 | `03-jumpscare.png` | Caught | Get touched by a nextbot and it fills your screen. The jumpscare can be switched off. |
 | `04-nextbots-outdoors.png` | Make your own nextbots | Any PNG or animated GIF can be a nextbot. These three were added through the in-game menu. |
-| `05-create-world.png` | A game mode of its own | Pick "Nextbot" on the Create World screen. Other worlds are never affected. |
-| `06-settings.png` | Settings | Nextbot speed, round length, head start, how many nextbots and how often. On a server, operators set them for everyone. |
-| `07-nextbot-list.png` | Your nextbots | Drag and drop pictures onto the window to add them. GIFs are animated in game. |
-| `08-edit-nextbot.png` | Edit a nextbot | Name, speed, size, picture, and its own chase and caught sounds. |
 
 ## Project settings
 

@@ -102,11 +102,6 @@ The mod jar ends up in `build/libs/nextbotchase-<version>.jar`.
   GIF nextbots, no mobs, movement speeds, nextbot speed, chasing into water and the jumpscare, and saves
   screenshots to `build/run/clientGameTest/screenshots/`.
 
-## Upgrading from older versions
-
-Older versions came with Grin, Stare, Smile and default sounds. On first start, copies you never changed are
-removed. Anything you changed (a different picture or your own sounds) is kept.
-
 ## License
 
 MIT, see [LICENSE](LICENSE).
