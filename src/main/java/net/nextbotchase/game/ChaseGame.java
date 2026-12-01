@@ -1,0 +1,533 @@
+package net.nextbotchase.game;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.jetbrains.annotations.Nullable;
+
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.nextbotchase.entity.NextbotEntity;
+import net.nextbotchase.bots.BotRegistry;
+import net.nextbotchase.config.NextbotConfig;
+import net.nextbotchase.network.CaughtPayload;
+import net.nextbotchase.network.StatePayload;
+import net.nextbotchase.registry.ModEntities;
+
+/**
+ * Runs rounds: lobby -> head start countdown -> nextbots hunt -> results -> back to lobby.
+ * Only one round runs at a time per server, with every non-creative player taking part.
+ */
+public final class ChaseGame {
+	private static final ChaseGame INSTANCE = new ChaseGame();
+
+	public static final int ENDING_TICKS = 6 * 20;
+
+	/** Round settings. Times are in seconds. */
+	public record Settings(int durationSeconds, int headStartSeconds, int startBots, int maxBots, int botIntervalSeconds) {
+		/** The values from the settings menu / settings.json. */
+		public static Settings fromConfig() {
+			NextbotConfig c = NextbotConfig.get();
+			return new Settings(c.roundSeconds, c.headStartSeconds, c.startBots, c.maxBots, c.botIntervalSeconds);
+		}
+	}
+
+	private static final class Runner {
+		final String name;
+		final ResourceKey<Level> startDimension;
+		final Vec3 startPos;
+		final float startYaw;
+		boolean caught;
+		int survivedTicks;
+
+		Runner(ServerPlayer player) {
+			this.name = player.getGameProfile().name();
+			this.startDimension = player.level().dimension();
+			this.startPos = player.position();
+			this.startYaw = player.getYRot();
+		}
+	}
+
+	private RoundPhase phase = RoundPhase.LOBBY;
+	@Nullable
+	private ChaseMode mode;
+	private Settings settings = Settings.fromConfig();
+	private int phaseTicks;
+	private int runningTicks;
+	private int nextBotTicks;
+	private int skinCursor;
+	private final Map<UUID, Runner> runners = new LinkedHashMap<>();
+	/** Players who joined mid-round and were put in spectator; restored at round end. */
+	private final Set<UUID> lateJoiners = new java.util.HashSet<>();
+	private final List<NextbotEntity> bots = new ArrayList<>();
+
+	private ChaseGame() {
+	}
+
+	public static ChaseGame get() {
+		return INSTANCE;
+	}
+
+	public static void register() {
+		ServerTickEvents.END_SERVER_TICK.register(server -> INSTANCE.tick(server));
+		// DISCONNECT can fire on a network thread; the round state belongs to the server thread.
+		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+			UUID id = handler.player.getUUID();
+			Component name = handler.player.getDisplayName();
+			server.execute(() -> INSTANCE.onLeave(server, id, name));
+		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			// Remember who is spectating because of the round so they get restored next time.
+			for (Map.Entry<UUID, Runner> e : INSTANCE.runners.entrySet()) {
+				if (e.getValue().caught) {
+					NextbotWorldData.get(server).markForRestore(e.getKey());
+				}
+			}
+			for (UUID id : INSTANCE.lateJoiners) {
+				NextbotWorldData.get(server).markForRestore(id);
+			}
+			INSTANCE.clearState();
+		});
+	}
+
+	public RoundPhase phase() {
+		return phase;
+	}
+
+	// ---------------------------------------------------------------- starting / stopping
+
+	/** @return an error message, or null if the round started */
+	@Nullable
+	public Component start(MinecraftServer server, ChaseMode mode, Settings settings) {
+		if (!ModeRules.isEnabled(server)) {
+			return Component.translatable("nextbotchase.error.not_nextbot_world");
+		}
+		if (this.phase != RoundPhase.LOBBY) {
+			return Component.translatable("nextbotchase.error.already_running");
+		}
+		if (!mode.isImplemented()) {
+			return Component.translatable("nextbotchase.error.mode_not_ready", Component.translatable(mode.translationKey()));
+		}
+
+		this.clearState();
+		// Clear out test nextbots from /nextbot spawn so the round starts fair.
+		for (ServerLevel level : server.getAllLevels()) {
+			for (NextbotEntity stray : level.getEntities(ModEntities.NEXTBOT, bot -> true)) {
+				stray.discard();
+			}
+		}
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			if (!player.isCreative() && !player.isSpectator()) {
+				this.runners.put(player.getUUID(), new Runner(player));
+			}
+		}
+		if (this.runners.isEmpty()) {
+			return Component.translatable("nextbotchase.error.no_players");
+		}
+
+		this.mode = mode;
+		this.settings = settings;
+		this.phase = RoundPhase.COUNTDOWN;
+		this.phaseTicks = Math.max(1, settings.headStartSeconds() * 20);
+
+		for (ServerPlayer player : this.participants(server)) {
+			title(player, Component.translatable("nextbotchase.title.get_ready").withStyle(ChatFormatting.GOLD),
+					Component.translatable("nextbotchase.title.head_start", settings.headStartSeconds()), 5, 50, 10);
+		}
+		broadcast(server, Component.translatable("nextbotchase.message.round_started",
+				Component.translatable(mode.translationKey()).withStyle(ChatFormatting.RED), this.runners.size()));
+		this.syncAll(server);
+		return null;
+	}
+
+	/** Stops a round immediately (command, mode switched off, ...). */
+	public void forceStop(MinecraftServer server, @Nullable Component reason) {
+		if (this.phase == RoundPhase.LOBBY) {
+			return;
+		}
+		if (reason != null) {
+			broadcast(server, reason);
+		}
+		this.resetToLobby(server);
+	}
+
+	// ---------------------------------------------------------------- ticking
+
+	private void tick(MinecraftServer server) {
+		switch (this.phase) {
+			case LOBBY -> {
+			}
+			case COUNTDOWN -> this.tickCountdown(server);
+			case RUNNING -> this.tickRunning(server);
+			case ENDING -> {
+				if (--this.phaseTicks <= 0) {
+					this.resetToLobby(server);
+				}
+			}
+		}
+		if (server.getTickCount() % 10 == 0) {
+			this.syncAll(server);
+		}
+	}
+
+	private void tickCountdown(MinecraftServer server) {
+		this.phaseTicks--;
+		if (this.phaseTicks > 0 && this.phaseTicks <= 60 && this.phaseTicks % 20 == 0) {
+			int seconds = this.phaseTicks / 20;
+			for (ServerPlayer player : this.participants(server)) {
+				title(player, Component.literal(String.valueOf(seconds)).withStyle(ChatFormatting.RED), Component.empty(), 0, 20, 0);
+				sound(player, SoundEvents.NOTE_BLOCK_HAT.value(), 1.0f, 0.8f);
+			}
+		}
+		if (this.phaseTicks > 0) {
+			return;
+		}
+
+		this.phase = RoundPhase.RUNNING;
+		this.phaseTicks = this.settings.durationSeconds() * 20;
+		this.runningTicks = 0;
+		this.nextBotTicks = this.settings.botIntervalSeconds() * 20;
+		for (int i = 0; i < this.settings.startBots(); i++) {
+			this.spawnBot(server);
+		}
+		for (ServerPlayer player : this.participants(server)) {
+			title(player, Component.translatable("nextbotchase.title.run").withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD),
+					Component.translatable("nextbotchase.title.they_are_coming"), 0, 30, 10);
+		}
+	}
+
+	private void tickRunning(MinecraftServer server) {
+		this.phaseTicks--;
+		this.runningTicks++;
+		this.bots.removeIf(bot -> bot.isRemoved());
+
+		for (Map.Entry<UUID, Runner> e : this.runners.entrySet()) {
+			if (!e.getValue().caught) {
+				e.getValue().survivedTicks = this.runningTicks;
+			}
+		}
+
+		if (--this.nextBotTicks <= 0) {
+			this.nextBotTicks = this.settings.botIntervalSeconds() * 20;
+			if (this.bots.size() < this.settings.maxBots() && this.spawnBot(server)) {
+				broadcast(server, Component.translatable("nextbotchase.message.another_bot").withStyle(ChatFormatting.RED));
+			}
+		}
+		// Keep at least one hunter around (e.g. if one got removed by a command).
+		if (this.bots.isEmpty() && this.runningTicks % 100 == 0) {
+			this.spawnBot(server);
+		}
+
+		if (this.aliveRunners(server).isEmpty()) {
+			this.endRound(server, false);
+		} else if (this.phaseTicks <= 0) {
+			this.endRound(server, true);
+		}
+	}
+
+	private boolean spawnBot(MinecraftServer server) {
+		List<ServerPlayer> alive = this.aliveRunners(server);
+		if (alive.isEmpty()) {
+			return false;
+		}
+		RandomSource random = server.overworld().getRandom();
+		ServerPlayer near = alive.get(random.nextInt(alive.size()));
+		ServerLevel level = near.level();
+		BlockPos spot = SpawnFinder.findSpotNear(level, near, 24, 40, random);
+		if (spot == null) {
+			spot = SpawnFinder.findSpotNear(level, near, 10, 24, random);
+		}
+		if (spot == null) {
+			return false;
+		}
+		NextbotEntity bot = ModEntities.NEXTBOT.create(level, EntitySpawnReason.EVENT);
+		if (bot == null) {
+			return false;
+		}
+		List<String> ids = BotRegistry.enabledIds();
+		bot.setBot(ids.isEmpty() ? BotRegistry.FALLBACK_ID : ids.get(this.skinCursor++ % ids.size()));
+		bot.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, random.nextFloat() * 360f, 0f);
+		level.addFreshEntity(bot);
+		this.bots.add(bot);
+		return true;
+	}
+
+	private void endRound(MinecraftServer server, boolean survivorsWin) {
+		this.phase = RoundPhase.ENDING;
+		this.phaseTicks = ENDING_TICKS;
+		for (NextbotEntity bot : this.bots) {
+			bot.getNavigation().stop();
+		}
+
+		List<String> survivors = new ArrayList<>();
+		for (Runner runner : this.runners.values()) {
+			if (!runner.caught) {
+				survivors.add(runner.name);
+			}
+		}
+
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			Runner runner = this.runners.get(player.getUUID());
+			boolean won = runner != null && !runner.caught;
+			if (won) {
+				title(player, Component.translatable("nextbotchase.title.survived").withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD),
+						Component.translatable("nextbotchase.title.survived_sub"), 5, 80, 20);
+				sound(player, SoundEvents.UI_TOAST_CHALLENGE_COMPLETE, 1.0f, 1.0f);
+			} else {
+				title(player, Component.translatable("nextbotchase.title.nextbots_win").withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD),
+						runner != null ? Component.translatable("nextbotchase.title.you_lasted", formatTime(runner.survivedTicks)) : Component.empty(),
+						5, 80, 20);
+			}
+		}
+
+		if (survivorsWin) {
+			broadcast(server, Component.translatable("nextbotchase.message.survivors_win", String.join(", ", survivors))
+					.withStyle(ChatFormatting.GREEN));
+		} else {
+			broadcast(server, Component.translatable("nextbotchase.message.nextbots_win", formatTime(this.runningTicks))
+					.withStyle(ChatFormatting.DARK_RED));
+		}
+		this.syncAll(server);
+	}
+
+	private void resetToLobby(MinecraftServer server) {
+		for (NextbotEntity bot : this.bots) {
+			bot.discard();
+		}
+		NextbotWorldData data = NextbotWorldData.get(server);
+		for (Map.Entry<UUID, Runner> e : this.runners.entrySet()) {
+			Runner runner = e.getValue();
+			if (!runner.caught) {
+				continue;
+			}
+			ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
+			if (player == null) {
+				data.markForRestore(e.getKey());
+				continue;
+			}
+			ServerLevel level = server.getLevel(runner.startDimension);
+			if (level == null) {
+				level = server.overworld();
+			}
+			player.teleportTo(level, runner.startPos.x, runner.startPos.y, runner.startPos.z, Set.<Relative>of(),
+					runner.startYaw, 0f, true);
+			player.setGameMode(GameType.ADVENTURE);
+		}
+		for (UUID id : this.lateJoiners) {
+			ServerPlayer player = server.getPlayerList().getPlayer(id);
+			if (player == null) {
+				data.markForRestore(id); // left while watching: un-spectate them when they come back
+			} else if (player.isSpectator()) {
+				player.setGameMode(GameType.ADVENTURE);
+			}
+		}
+		this.clearState();
+		broadcast(server, Component.translatable("nextbotchase.message.back_to_lobby").withStyle(ChatFormatting.GRAY));
+		this.syncAll(server);
+	}
+
+	private void clearState() {
+		this.phase = RoundPhase.LOBBY;
+		this.mode = null;
+		this.phaseTicks = 0;
+		this.runningTicks = 0;
+		this.runners.clear();
+		this.lateJoiners.clear();
+		this.bots.clear();
+	}
+
+	// ---------------------------------------------------------------- nextbot callbacks
+
+	/** Whether a nextbot should chase this player. */
+	public static boolean isValidTarget(ServerPlayer player, ServerLevel level) {
+		if (!player.isAlive() || player.isSpectator() || player.isCreative() || player.level() != level) {
+			return false;
+		}
+		ChaseGame game = INSTANCE;
+		return switch (game.phase) {
+			case RUNNING -> {
+				Runner runner = game.runners.get(player.getUUID());
+				yield runner != null && !runner.caught;
+			}
+			case COUNTDOWN, ENDING -> false;
+			case LOBBY -> true; // a nextbot summoned by hand outside of a round still hunts
+		};
+	}
+
+	public static void onCaught(ServerLevel level, ServerPlayer player, NextbotEntity bot) {
+		ChaseGame game = INSTANCE;
+		MinecraftServer server = level.getServer();
+		sendCaught(level, player, bot);
+
+		Runner runner = game.runners.get(player.getUUID());
+		if (game.phase == RoundPhase.RUNNING && runner != null && !runner.caught) {
+			runner.caught = true;
+			runner.survivedTicks = game.runningTicks;
+			player.setGameMode(GameType.SPECTATOR);
+			title(player, Component.translatable("nextbotchase.title.caught").withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD),
+					Component.translatable("nextbotchase.title.you_lasted", formatTime(runner.survivedTicks)), 0, 60, 20);
+			broadcast(server, Component.translatable("nextbotchase.message.caught", player.getDisplayName(),
+					formatTime(runner.survivedTicks)).withStyle(ChatFormatting.RED));
+			game.syncAll(server);
+			return;
+		}
+
+		// Outside of a round (a test nextbot from /nextbot spawn): no health here, so just scare them
+		// and move the bot away.
+		BlockPos away = SpawnFinder.findSpotNear(level, player, 24, 40, bot.getRandom());
+		if (away != null) {
+			bot.teleportTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5);
+		}
+	}
+
+	/** Jumpscare for the caught player, the bot's caught sound for everyone nearby. */
+	private static void sendCaught(ServerLevel level, ServerPlayer caught, NextbotEntity bot) {
+		for (ServerPlayer player : level.players()) {
+			if (player.distanceToSqr(caught) < 64 * 64 && ServerPlayNetworking.canSend(player, CaughtPayload.TYPE)) {
+				ServerPlayNetworking.send(player, new CaughtPayload(bot.getBotId(), caught.getX(), caught.getY(),
+						caught.getZ(), player == caught));
+			}
+		}
+	}
+
+	public void onJoin(MinecraftServer server, ServerPlayer player) {
+		if (!ModeRules.isEnabled(server)) {
+			return;
+		}
+		boolean inRound = this.phase != RoundPhase.LOBBY;
+		// Spectating because of an earlier round (caught, or joined late) when they left?
+		boolean restore = NextbotWorldData.get(server).takeRestore(player.getUUID());
+		Runner runner = this.runners.get(player.getUUID());
+		if (!inRound) {
+			if (restore && player.isSpectator()) {
+				player.setGameMode(GameType.ADVENTURE);
+			}
+		} else if (runner != null) {
+			// Back in a round they left: leaving counts as caught, so they watch until it's over.
+			if (runner.caught && !player.isSpectator() && !player.isCreative()) {
+				player.setGameMode(GameType.SPECTATOR);
+			}
+		} else if (!player.isCreative()) {
+			if (!player.isSpectator() || restore) {
+				this.lateJoiners.add(player.getUUID());
+				player.setGameMode(GameType.SPECTATOR);
+			}
+			player.sendSystemMessage(Component.translatable("nextbotchase.message.round_in_progress").withStyle(ChatFormatting.YELLOW));
+		}
+		this.sync(server, player);
+	}
+
+	/** Leaving during a round counts as being caught (otherwise you could hide by logging out). */
+	private void onLeave(MinecraftServer server, UUID id, Component name) {
+		if (!ModeRules.isEnabled(server) || (this.phase != RoundPhase.COUNTDOWN && this.phase != RoundPhase.RUNNING)) {
+			return;
+		}
+		Runner runner = this.runners.get(id);
+		if (runner == null || runner.caught) {
+			return;
+		}
+		runner.caught = true;
+		runner.survivedTicks = this.runningTicks;
+		broadcast(server, Component.translatable("nextbotchase.message.left_round", name).withStyle(ChatFormatting.GRAY));
+		this.syncAll(server);
+	}
+
+	// ---------------------------------------------------------------- state sync / helpers
+
+	public void syncAll(MinecraftServer server) {
+		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+			this.sync(server, player);
+		}
+	}
+
+	private void sync(MinecraftServer server, ServerPlayer player) {
+		if (!ServerPlayNetworking.canSend(player, StatePayload.TYPE)) {
+			return;
+		}
+		Runner runner = this.runners.get(player.getUUID());
+		int alive = 0;
+		for (Runner r : this.runners.values()) {
+			if (!r.caught) {
+				alive++;
+			}
+		}
+		ServerPlayNetworking.send(player, new StatePayload(
+				ModeRules.isEnabled(server),
+				this.phase.ordinal(),
+				this.mode == null ? "" : this.mode.id(),
+				Math.max(0, this.phaseTicks),
+				alive,
+				this.runners.size(),
+				this.bots.size(),
+				runner != null && runner.caught));
+	}
+
+	private List<ServerPlayer> participants(MinecraftServer server) {
+		List<ServerPlayer> list = new ArrayList<>();
+		for (UUID id : this.runners.keySet()) {
+			ServerPlayer player = server.getPlayerList().getPlayer(id);
+			if (player != null) {
+				list.add(player);
+			}
+		}
+		return list;
+	}
+
+	private List<ServerPlayer> aliveRunners(MinecraftServer server) {
+		List<ServerPlayer> list = new ArrayList<>();
+		for (Map.Entry<UUID, Runner> e : this.runners.entrySet()) {
+			if (e.getValue().caught) {
+				continue;
+			}
+			ServerPlayer player = server.getPlayerList().getPlayer(e.getKey());
+			if (player != null && player.isAlive() && !player.isSpectator()) {
+				list.add(player);
+			}
+		}
+		return list;
+	}
+
+	public static String formatTime(int ticks) {
+		int seconds = ticks / 20;
+		return String.format("%d:%02d", seconds / 60, seconds % 60);
+	}
+
+	private static void title(ServerPlayer player, Component title, Component subtitle, int fadeIn, int stay, int fadeOut) {
+		player.connection.send(new ClientboundSetTitlesAnimationPacket(fadeIn, stay, fadeOut));
+		player.connection.send(new ClientboundSetSubtitleTextPacket(subtitle));
+		player.connection.send(new ClientboundSetTitleTextPacket(title));
+	}
+
+	private static void sound(ServerPlayer player, SoundEvent sound, float volume, float pitch) {
+		player.level().playSound(null, player.getX(), player.getY(), player.getZ(), sound, SoundSource.MASTER, volume, pitch);
+	}
+
+	private static void broadcast(MinecraftServer server, Component message) {
+		server.getPlayerList().broadcastSystemMessage(message, false);
+	}
+}

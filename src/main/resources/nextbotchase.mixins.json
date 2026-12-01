@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"package": "net.nextbotchase.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"EntityPortalMixin",
+		"NaturalSpawnerMixin",
+		"ServerPlayerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

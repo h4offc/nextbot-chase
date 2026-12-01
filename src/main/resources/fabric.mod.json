@@ -1,0 +1,45 @@
+{
+	"schemaVersion": 1,
+	"id": "nextbotchase",
+	"version": "${version}",
+	"name": "Nextbot Chase",
+	"description": "A separate game mode where you run from nextbots. No health, no hunger, no monsters - just run.",
+	"authors": [
+		"H4"
+	],
+	"contact": {
+		"homepage": "https://github.com/h4offc/nextbot-chase",
+		"sources": "https://github.com/h4offc/nextbot-chase",
+		"issues": "https://github.com/h4offc/nextbot-chase/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/nextbotchase/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"net.nextbotchase.NextbotChase"
+		],
+		"client": [
+			"net.nextbotchase.client.NextbotChaseClient"
+		],
+		"modmenu": [
+			"net.nextbotchase.client.config.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		"nextbotchase.mixins.json",
+		{
+			"config": "nextbotchase.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

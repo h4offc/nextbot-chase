@@ -1,0 +1,424 @@
+package net.nextbotchase.test;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
+import net.nextbotchase.NextbotChase;
+import net.nextbotchase.bots.BotDefinition;
+import net.nextbotchase.bots.BotLibrary;
+import net.nextbotchase.client.ClientState;
+import net.nextbotchase.client.bots.ClientBots;
+import net.nextbotchase.client.bots.GifDecoder;
+import net.nextbotchase.client.config.BotEditScreen;
+import net.nextbotchase.client.config.BotListScreen;
+import net.nextbotchase.client.config.NextbotSettingsScreen;
+import net.nextbotchase.client.hud.Jumpscare;
+import net.nextbotchase.client.movement.SourceMovement;
+import net.nextbotchase.client.worldcreation.NextbotGameModeButton;
+import net.nextbotchase.client.worldcreation.NextbotWorldCreation;
+import net.nextbotchase.client.sound.BotAudio;
+import net.nextbotchase.client.sound.BotSounds;
+import net.nextbotchase.config.NextbotConfig;
+import net.nextbotchase.network.SettingsPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.nextbotchase.entity.NextbotEntity;
+import net.nextbotchase.game.ModeRules;
+import net.nextbotchase.game.RoundPhase;
+
+/**
+ * Plays through the mod like a player would and checks the important rules.
+ * Screenshots end up in build/run/clientGameTest/screenshots.
+ */
+public class NextbotClientGameTest implements FabricClientGameTest {
+	private String gifBotId;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		if (ShowcaseGameTest.ENABLED) {
+			return; // recording the showcase instead
+		}
+		createWorldScreen(context);
+		addGifNextbot();
+		settingsScreens(context);
+
+		// Create the world the way the Create World screen does with "Nextbot" picked.
+		try (TestSingleplayerContext singleplayer = context.worldBuilder()
+				.adjustSettings(ui -> ((NextbotWorldCreation) ui).nextbotchase$setNextbot(true))
+				.create()) {
+			inWorld(context, singleplayer);
+		}
+		check(!ModeRules.isServerEnabled(), "Nextbot mode should reset after leaving");
+
+		// A normal world must not be a Nextbot world, and /nextbot must not exist there.
+		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
+			singleplayer.getClientWorld().waitForChunksRender();
+			context.waitTicks(20);
+			check(!ClientState.modeEnabled && !ModeRules.isServerEnabled(), "a normal world must not be a Nextbot world");
+			boolean hasCommand = context.computeOnClient(mc ->
+					mc.player.connection.getCommands().getRoot().getChild("nextbot") != null);
+			check(!hasCommand, "/nextbot must not be available outside Nextbot worlds");
+		}
+	}
+
+	private void createWorldScreen(ClientGameTestContext context) {
+		context.runOnClient(mc -> CreateWorldScreen.openFresh(mc, () -> mc.setScreen(new TitleScreen())));
+		context.waitForScreen(CreateWorldScreen.class);
+		context.waitTicks(5);
+		for (int i = 0; i < 3; i++) {
+			context.clickScreenButton("selectWorld.gameMode");
+		}
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> NextbotGameModeButton.isNextbot(((CreateWorldScreen) mc.screen).getUiState())),
+				"Nextbot should be picked after cycling the game mode 3 times");
+		context.runOnClient(mc -> ((CreateWorldScreen) mc.screen).getUiState().setName("Nextbot Test World"));
+		context.waitTicks(2);
+		check(context.computeOnClient(mc -> NextbotGameModeButton.isNextbot(((CreateWorldScreen) mc.screen).getUiState())),
+				"Nextbot should stay picked when other settings change");
+		context.takeScreenshot("nb-01-create-world");
+		context.clickScreenButton("gui.cancel");
+		context.waitForScreen(TitleScreen.class);
+	}
+
+	/** An animated GIF nextbot with a stereo chase sound, added the same way the menu does it. */
+	private void addGifNextbot() {
+		try (InputStream in = NextbotClientGameTest.class.getResourceAsStream("/testbots/pulse.gif");
+				InputStream sound = NextbotClientGameTest.class.getResourceAsStream("/testbots/stereo_chase.ogg")) {
+			Path dir = Files.createTempDirectory("nextbot-test");
+			Path gif = dir.resolve("pulse.gif");
+			Files.copy(in, gif, StandardCopyOption.REPLACE_EXISTING);
+			Path ogg = dir.resolve("stereo_chase.ogg");
+			Files.copy(sound, ogg, StandardCopyOption.REPLACE_EXISTING);
+			List<BotDefinition> defaults = BotLibrary.loadAll(); // installs the default nextbot first
+			check(defaults.size() == 1 && defaults.get(0).id.equals("test") && defaults.get(0).chaseSound == null,
+					"the only default nextbot should be 'test', without sounds");
+			BotDefinition def = BotLibrary.create(gif);
+			BotLibrary.setSound(def, BotLibrary.SoundKind.CHASE, ogg);
+			// Picking the file that's already there must not delete it.
+			BotLibrary.setSound(def, BotLibrary.SoundKind.CHASE, BotLibrary.folder(def).resolve("chase.ogg"));
+			check(Files.size(BotLibrary.folder(def).resolve("chase.ogg")) == Files.size(ogg), "re-picking the same sound should keep it");
+
+			// Big GIFs are shrunk and thinned out while decoding instead of afterwards.
+			byte[] gifBytes = Files.readAllBytes(gif);
+			GifDecoder.Result thinned = GifDecoder.decode(gifBytes, 3, 512, Long.MAX_VALUE);
+			GifDecoder.Result full = GifDecoder.decode(gifBytes, 120, 512, Long.MAX_VALUE);
+			int fullMs = full.frames().stream().mapToInt(GifDecoder.Frame::delayMs).sum();
+			int thinnedMs = thinned.frames().stream().mapToInt(GifDecoder.Frame::delayMs).sum();
+			check(thinned.frames().size() == 3 && thinnedMs == fullMs, "a GIF thinned to 3 frames should keep its length");
+			GifDecoder.Result small = GifDecoder.decode(gifBytes, 120, 8, Long.MAX_VALUE);
+			check(small.width() <= 8 && small.height() <= 8 && small.frames().get(0).argb().length == small.width() * small.height(),
+					"a GIF should be scaled down to the size limit");
+			this.gifBotId = def.id;
+			NextbotChase.LOGGER.info("[test] added GIF nextbot {}", def.id);
+		} catch (Exception e) {
+			throw new AssertionError("could not add the GIF nextbot", e);
+		}
+	}
+
+	private void settingsScreens(ClientGameTestContext context) {
+		context.setScreen(() -> new NextbotSettingsScreen(null));
+		context.waitTicks(5);
+		context.takeScreenshot("nb-02-settings");
+		context.clickScreenButton("nextbotchase.settings.manage_bots");
+		context.waitForScreen(BotListScreen.class);
+		context.waitTicks(10);
+		context.takeScreenshot("nb-03-bot-list");
+		context.runOnClient(mc -> {
+			List<BotDefinition> bots = BotLibrary.loadAll();
+			check(bots.size() == 2, "expected the 'test' nextbot + the GIF one, got " + bots.size());
+			BotDefinition gif = bots.stream().filter(BotDefinition::isGif).findFirst().orElseThrow();
+			mc.setScreen(new BotEditScreen((BotListScreen) mc.screen, gif));
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("nb-04-bot-edit");
+		context.runOnClient(mc -> mc.screen.onClose()); // back to the list
+		context.runOnClient(mc -> mc.screen.onClose()); // back to settings
+		context.runOnClient(mc -> mc.screen.onClose()); // close
+		context.waitTicks(2);
+	}
+
+	private void inWorld(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		singleplayer.getClientWorld().waitForChunksRender();
+		singleplayer.getServer().runCommand("time set day");
+		context.waitFor(mc -> ClientState.modeEnabled, 200);
+		check(ModeRules.isServerEnabled(), "a world created with Nextbot picked should be a Nextbot world");
+		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.ADVENTURE), "players should be in Adventure");
+
+		// Portals would be a free escape from the nextbots.
+		check(!context.computeOnClient(mc -> mc.player.canUsePortal(false)), "players shouldn't be able to use portals");
+
+		// 1-block step-up without jumping.
+		double step = context.computeOnClient(mc -> mc.player.getAttributeValue(Attributes.STEP_HEIGHT));
+		check(step >= 1.0, "step height should be at least 1, was " + step);
+
+		// No mobs at all.
+		context.waitTicks(40);
+		long mobs = context.computeOnClient(NextbotClientGameTest::countMobs);
+		check(mobs == 0, "there should be no mobs, found " + mobs);
+
+		// The GIF nextbot arrived from the server with all its frames.
+		context.waitFor(mc -> {
+			ClientBots.Bot gif = ClientBots.get(this.gifBotId);
+			return gif != null && gif.textures != null;
+		}, 100);
+		int frames = context.computeOnClient(mc -> ClientBots.get(this.gifBotId).textures.frameCount());
+		check(frames == 6, "GIF nextbot should have 6 frames, had " + frames);
+
+		frozenTime(context);
+		settingsSync(context);
+		movement(context);
+		ledgeStep(context, singleplayer);
+		midAirLedge(context, singleplayer);
+		botSpeed(context, singleplayer);
+		customChaseSound(context, singleplayer);
+		waterRound(context, singleplayer);
+	}
+
+	/** Source-style movement: bhop keeps speed, air strafing adds speed. */
+	private void movement(ClientGameTestContext context) {
+		context.runOnClient(mc -> mc.player.setYRot(0));
+		context.getInput().holdKey(o -> o.keyUp);
+		context.getInput().holdKey(o -> o.keySprint);
+		context.waitTicks(30);
+		double runSpeed = context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player));
+		context.getInput().holdKey(o -> o.keyJump);
+		context.waitTicks(60);
+		double hopSpeed = context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player));
+
+		// Strafe: hold D only and keep turning right while hopping.
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.getInput().holdKey(o -> o.keyRight);
+		double peak = hopSpeed;
+		for (int i = 0; i < 60; i++) {
+			context.runOnClient(mc -> mc.player.setYRot(mc.player.getYRot() + 3.0f));
+			context.waitTick();
+			peak = Math.max(peak, context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player)));
+		}
+		context.getInput().releaseKey(o -> o.keyRight);
+		context.getInput().releaseKey(o -> o.keyJump);
+		context.getInput().releaseKey(o -> o.keySprint);
+		context.waitTicks(30);
+		NextbotChase.LOGGER.info("[test] run {} b/s, bhop {} b/s, strafe peak {} b/s", fmt(runSpeed), fmt(hopSpeed), fmt(peak));
+		check(runSpeed > 5.0 && runSpeed < 6.2, "sprint speed should be about 5.6, was " + fmt(runSpeed));
+		check(hopSpeed > runSpeed - 0.6, "bunny hopping should keep speed: run " + fmt(runSpeed) + ", hop " + fmt(hopSpeed));
+		check(peak > hopSpeed + 0.5, "air strafing should build speed: hop " + fmt(hopSpeed) + ", peak " + fmt(peak));
+	}
+
+	/** Time doesn't move in a Nextbot world. */
+	private void frozenTime(ClientGameTestContext context) {
+		long before = context.computeOnClient(mc -> mc.level.getDayTime());
+		context.waitTicks(100);
+		long after = context.computeOnClient(mc -> mc.level.getDayTime());
+		check(before == after, "time should stand still, went from " + before + " to " + after);
+	}
+
+	/** The world owner changes a setting in the menu: the server saves it and sends it back to everyone. */
+	private void settingsSync(ClientGameTestContext context) {
+		check(ClientState.canEditSettings, "the world owner should be allowed to change settings");
+		NextbotConfig.Values changed = new NextbotConfig.Values(7.5, 120, 2, 1, 4, 20, true, true);
+		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(changed, true)));
+		context.waitFor(mc -> ClientState.settings.botSpeed() == 7.5, 40);
+		check(NextbotConfig.get().botSpeed == 7.5, "the server should have saved the new speed");
+		NextbotConfig.Values restore = new NextbotConfig.Values(6.8, 180, 2, 1, 6, 30, true, true);
+		context.runOnClient(mc -> ClientPlayNetworking.send(new SettingsPayload(restore, true)));
+		context.waitFor(mc -> ClientState.settings.botSpeed() == 6.8, 40);
+	}
+
+	/** Bunny hopping onto a 1-block-high platform keeps your speed. */
+	private void ledgeStep(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		context.runOnClient(mc -> mc.player.setYRot(0)); // facing +Z
+		singleplayer.getServer().runCommand("execute as @a at @s run fill ~-3 ~ ~12 ~3 ~ ~60 minecraft:stone");
+		context.waitTicks(10);
+		double startY = context.computeOnClient(mc -> mc.player.getY());
+		// Run up, then bunny hop into the platform.
+		context.getInput().holdKey(o -> o.keyUp);
+		context.getInput().holdKey(o -> o.keySprint);
+		context.waitTicks(8);
+		context.getInput().holdKey(o -> o.keyJump);
+		double minSpeed = Double.MAX_VALUE;
+		boolean onTop = false;
+		int ticksOnTop = 0;
+		for (int t = 0; t < 80 && ticksOnTop < 15; t++) {
+			context.waitTick();
+			double speed = context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player));
+			double y = context.computeOnClient(mc -> mc.player.getY());
+			if (t >= 2) {
+				minSpeed = Math.min(minSpeed, speed);
+			}
+			if (onTop || (y > startY + 0.95 && context.computeOnClient(mc -> mc.player.onGround()))) {
+				onTop = true;
+				ticksOnTop++;
+			}
+		}
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.getInput().releaseKey(o -> o.keyJump);
+		context.getInput().releaseKey(o -> o.keySprint);
+		context.waitTicks(20);
+		NextbotChase.LOGGER.info("[test] ledge: got on top {}, slowest speed while crossing {} b/s", onTop, fmt(minSpeed));
+		check(onTop, "should have hopped up onto the platform");
+		check(minSpeed > 4.0, "speed should not reset when hopping up a block, dropped to " + fmt(minSpeed));
+	}
+
+	/** Hitting a ledge in mid-air (below its top) lifts you onto it instead of stopping you. */
+	private void midAirLedge(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		singleplayer.getServer().runCommand("execute as @a at @s run fill ~-2 ~ ~2 ~2 ~ ~2 minecraft:stone");
+		singleplayer.getServer().runCommand("execute as @a at @s align xyz run tp @s ~0.5 ~0.5 ~1.5 0 0");
+		context.waitTicks(3);
+		double groundY = context.computeOnClient(mc -> Math.floor(mc.player.getY()));
+		context.getInput().holdKey(o -> o.keyUp);
+		context.getInput().holdKey(o -> o.keySprint);
+		context.runOnClient(mc -> mc.player.setDeltaMovement(0, 0, 0.3));
+		double minSpeed = Double.MAX_VALUE;
+		double maxY = -Double.MAX_VALUE;
+		for (int t = 0; t < 6; t++) {
+			context.waitTick();
+			double speed = context.computeOnClient(mc -> SourceMovement.horizontalSpeed(mc.player));
+			minSpeed = Math.min(minSpeed, speed);
+			maxY = Math.max(maxY, context.computeOnClient(mc -> mc.player.getY()));
+		}
+		context.getInput().releaseKey(o -> o.keyUp);
+		context.getInput().releaseKey(o -> o.keySprint);
+		context.waitTicks(20);
+		check(maxY >= groundY + 0.99, "should have been lifted onto the ledge, y " + fmt(maxY) + " ground " + fmt(groundY));
+		check(minSpeed > 4.0, "speed should be kept when stepping onto a ledge in mid-air, dropped to " + fmt(minSpeed));
+	}
+
+	/** A nextbot's own chase sound plays (and stereo files are turned into mono). */
+	private void customChaseSound(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		int decodedBefore = BotAudio.decodedCount;
+		singleplayer.getServer().runCommand("execute as @a at @s run nextbot spawn " + this.gifBotId);
+		context.waitTicks(10);
+		String info = context.computeOnClient(mc -> {
+			NextbotEntity bot = nearestBot(mc);
+			ClientBots.Bot cb = ClientBots.get(bot.getBotId());
+			SoundInstance loop = BotSounds.loopFor(bot);
+			return "bot=" + bot.getBotId() + " ticks=" + bot.tickCount + " known=" + (cb != null)
+					+ " chaseBytes=" + (cb != null && cb.chaseSound != null ? cb.chaseSound.length : -1)
+					+ " loop=" + (loop != null) + " active=" + (loop != null && mc.getSoundManager().isActive(loop));
+		});
+		NextbotChase.LOGGER.info("[test] chase sound: {}", info);
+		boolean playing = context.computeOnClient(mc -> {
+			NextbotEntity bot = nearestBot(mc);
+			SoundInstance loop = BotSounds.loopFor(bot);
+			return bot.getBotId().equals(this.gifBotId) && loop != null && mc.getSoundManager().isActive(loop);
+		});
+		check(playing, "the GIF nextbot's own chase sound should be playing");
+		context.waitFor(mc -> BotAudio.decodedCount > decodedBefore, 60);
+		check(BotAudio.lastOriginalChannels == 2, "the test sound is stereo, decoder saw " + BotAudio.lastOriginalChannels);
+		singleplayer.getServer().runCommand("kill @e[type=nextbotchase:nextbot]");
+		context.waitTicks(5);
+	}
+
+	/** A spawned nextbot moves at the configured speed (faster than sprinting). */
+	private void botSpeed(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		// Spawns 12-20 blocks away; measure while it's still on its way.
+		singleplayer.getServer().runCommand("execute as @a at @s run nextbot spawn test");
+		context.waitTicks(6);
+		Vec3 a = context.computeOnClient(mc -> nearestBot(mc).position());
+		context.waitTicks(10);
+		Vec3 b = context.computeOnClient(mc -> nearestBot(mc).position());
+		double speed = Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.z - a.z, 2)) * 2.0; // 10 ticks = 0.5 s
+		NextbotChase.LOGGER.info("[test] nextbot speed {} b/s (setting {})", fmt(speed), NextbotConfig.get().botSpeed);
+		check(speed > 6.0, "nextbots should be faster than sprinting (5.6), was " + fmt(speed));
+		faceNearestBot(context);
+		context.waitTicks(2);
+		context.takeScreenshot("nb-05-nextbot");
+		singleplayer.getServer().runCommand("kill @e[type=nextbotchase:nextbot]");
+		context.waitTicks(5);
+	}
+
+	/** Standing in a pond doesn't save you anymore. */
+	private void waterRound(ClientGameTestContext context, TestSingleplayerContext singleplayer) {
+		NextbotConfig.get().headStartSeconds = 2;
+		singleplayer.getServer().runCommand("execute as @a at @s run fill ~-4 ~-2 ~-4 ~4 ~-1 ~4 minecraft:water");
+		singleplayer.getServer().runCommand("execute as @a at @s run tp @s ~ ~-1.5 ~");
+		context.waitTicks(20);
+		check(context.computeOnClient(mc -> mc.player.isInWater()), "player should be in the pond");
+		context.takeScreenshot("nb-06-in-water");
+
+		int jumpscaresBefore = Jumpscare.shownCount;
+		singleplayer.getServer().runCommand("nextbot start survive 60 1");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.RUNNING, 20 * 10);
+		context.waitTicks(30);
+		faceNearestBot(context);
+		context.waitTicks(2);
+		context.takeScreenshot("nb-07-hunting");
+
+		for (int i = 0; i < 20 && !context.computeOnClient(mc -> ClientState.caught); i++) {
+			String where = context.computeOnClient(mc -> {
+				NextbotEntity bot = nearestBot(mc);
+				return bot == null ? "no bot" : String.format("bot %.1f %.1f %.1f player %.1f %.1f %.1f water=%s",
+						bot.getX(), bot.getY(), bot.getZ(), mc.player.getX(), mc.player.getY(), mc.player.getZ(), bot.isInWater());
+			});
+			NextbotChase.LOGGER.info("[test] chasing: {}", where);
+			context.waitTicks(40);
+		}
+		context.waitFor(mc -> ClientState.caught, 20);
+		int lasted = context.computeOnClient(mc -> ClientState.ticksLeft);
+		NextbotChase.LOGGER.info("[test] caught in the pond, {} ticks left", lasted);
+		context.waitTicks(1);
+		check(Jumpscare.shownCount > jumpscaresBefore, "the jumpscare should show when caught");
+		context.waitTicks(4);
+		context.takeScreenshot("nb-08-jumpscare");
+		context.waitFor(mc -> ClientState.phase == RoundPhase.LOBBY, 20 * 15);
+		context.waitTicks(10);
+		check(context.computeOnClient(mc -> mc.gameMode.getPlayerMode() == GameType.ADVENTURE), "back to Adventure after the round");
+		context.takeScreenshot("nb-09-lobby");
+	}
+
+	private static long countMobs(Minecraft mc) {
+		long count = 0;
+		for (Entity e : mc.level.entitiesForRendering()) {
+			if (e instanceof Mob && !(e instanceof NextbotEntity)) {
+				count++;
+			}
+		}
+		return count;
+	}
+
+	private static NextbotEntity nearestBot(Minecraft mc) {
+		NextbotEntity nearest = null;
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity instanceof NextbotEntity bot
+					&& (nearest == null || bot.distanceToSqr(mc.player) < nearest.distanceToSqr(mc.player))) {
+				nearest = bot;
+			}
+		}
+		if (nearest == null) {
+			throw new AssertionError("no nextbot found");
+		}
+		return nearest;
+	}
+
+	private static void faceNearestBot(ClientGameTestContext context) {
+		context.runOnClient(mc -> {
+			NextbotEntity bot = nearestBot(mc);
+			mc.player.lookAt(EntityAnchorArgument.Anchor.EYES, bot.position().add(0, bot.getBotSize() / 2, 0));
+		});
+	}
+
+	private static String fmt(double v) {
+		return String.format("%.2f", v);
+	}
+
+	private static void check(boolean condition, String message) {
+		if (!condition) {
+			throw new AssertionError(message);
+		}
+	}
+}

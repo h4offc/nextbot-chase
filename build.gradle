@@ -1,0 +1,89 @@
+plugins {
+	id 'fabric-loom' version "${loom_version}"
+}
+
+repositories {
+	// Mod Menu (optional: adds a settings button in its mod list)
+	maven {
+		name = 'TerraformersMC'
+		url = 'https://maven.terraformersmc.com/releases/'
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"nextbotchase" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+// Automated in-game tests: ./gradlew runClientGameTest
+// Launches Minecraft, creates a world, plays a round and saves screenshots.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "nextbotchase-test"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = false
+	}
+}
+
+// gradlew runClientGameTest -Pshowcase records the Modrinth screenshots and chase clip instead of testing.
+tasks.matching { it.name == "runClientGameTest" }.configureEach {
+	if (project.hasProperty("showcase")) {
+		jvmArgs("-Dnextbotchase.showcase=true", "-Dfabric.client.gametest.disableNetworkSynchronizer=true")
+	}
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Optional at runtime; also loaded in the dev client so the settings button can be tested.
+	modImplementation("com.terraformersmc:modmenu:${project.modmenu_version}") {
+		transitive = false
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+jar {
+	// Ship the license inside the mod jar.
+	def archiveBase = project.base.archivesName.get()
+	from("LICENSE") {
+		rename { "${it}_${archiveBase}" }
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}
+
+

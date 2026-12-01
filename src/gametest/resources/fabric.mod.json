@@ -1,0 +1,16 @@
+{
+	"schemaVersion": 1,
+	"id": "nextbotchase-test",
+	"version": "1.0.0",
+	"name": "Nextbot Chase Tests",
+	"environment": "*",
+	"entrypoints": {
+		"fabric-client-gametest": [
+			"net.nextbotchase.test.NextbotClientGameTest",
+			"net.nextbotchase.test.ShowcaseGameTest"
+		]
+	},
+	"depends": {
+		"nextbotchase": "*"
+	}
+}

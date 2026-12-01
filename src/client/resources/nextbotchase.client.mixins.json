@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"package": "net.nextbotchase.mixin.client",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"AbstractWidgetMixin",
+		"CameraMixin",
+		"CreateWorldGameTabMixin",
+		"CreateWorldScreenMixin",
+		"CycleButtonMixin",
+		"LivingEntityMovementMixin",
+		"SoundBufferLibraryMixin",
+		"ToastManagerMixin",
+		"WorldCreationUiStateMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

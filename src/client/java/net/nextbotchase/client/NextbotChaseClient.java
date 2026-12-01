@@ -1,0 +1,76 @@
+package net.nextbotchase.client;
+
+import org.lwjgl.glfw.GLFW;
+
+import com.mojang.blaze3d.platform.InputConstants;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
+import net.nextbotchase.NextbotChase;
+import net.nextbotchase.client.bots.ClientBots;
+import net.nextbotchase.client.config.NextbotSettingsScreen;
+import net.nextbotchase.client.hud.Jumpscare;
+import net.nextbotchase.client.hud.NextbotHud;
+import net.nextbotchase.client.hud.ProximityEffect;
+import net.nextbotchase.client.movement.StepSmoothing;
+import net.nextbotchase.client.render.NextbotRenderer;
+import net.nextbotchase.client.sound.BotSounds;
+import net.nextbotchase.network.BotAssetPayload;
+import net.nextbotchase.network.BotListPayload;
+import net.nextbotchase.network.CaughtPayload;
+import net.nextbotchase.network.SettingsPayload;
+import net.nextbotchase.network.StatePayload;
+import net.nextbotchase.registry.ModEntities;
+
+public class NextbotChaseClient implements ClientModInitializer {
+	public static final KeyMapping.Category KEY_CATEGORY =
+			KeyMapping.Category.register(Identifier.fromNamespaceAndPath(NextbotChase.MOD_ID, "main"));
+	public static final KeyMapping OPEN_SETTINGS = new KeyMapping("key.nextbotchase.settings",
+			InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N, KEY_CATEGORY);
+
+	@Override
+	public void onInitializeClient() {
+		EntityRendererRegistry.register(ModEntities.NEXTBOT, NextbotRenderer::new);
+
+		ClientPlayNetworking.registerGlobalReceiver(StatePayload.TYPE, (payload, context) -> ClientState.update(payload));
+		ClientPlayNetworking.registerGlobalReceiver(BotListPayload.TYPE, (payload, context) -> ClientBots.onList(payload));
+		ClientPlayNetworking.registerGlobalReceiver(BotAssetPayload.TYPE, (payload, context) -> ClientBots.onAsset(payload));
+		ClientPlayNetworking.registerGlobalReceiver(SettingsPayload.TYPE, (payload, context) -> ClientState.updateSettings(payload));
+		ClientPlayNetworking.registerGlobalReceiver(CaughtPayload.TYPE, (payload, context) -> {
+			BotSounds.playCaught(payload.botId(), payload.x(), payload.y(), payload.z(), payload.you());
+			if (payload.you()) {
+				Jumpscare.trigger(payload.botId());
+			}
+		});
+		// DISCONNECT can fire on the network thread; textures may only be freed on the render thread.
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+			BotSounds.stopAll();
+			ClientState.reset();
+			ClientBots.clear();
+			Jumpscare.reset();
+			StepSmoothing.reset();
+		}));
+
+
+		KeyBindingHelper.registerKeyBinding(OPEN_SETTINGS);
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			// Each nextbot carries its own looping chase sound (if it has one).
+			BotSounds.tick(client);
+			ProximityEffect.tick(client);
+			while (OPEN_SETTINGS.consumeClick()) {
+				// Only in Nextbot worlds; the mod stays out of the way everywhere else (Mod Menu has the settings too).
+				if (client.screen == null && ClientState.modeEnabled) {
+					client.setScreen(new NextbotSettingsScreen(null));
+				}
+			}
+		});
+
+		NextbotHud.register();
+	}
+}
